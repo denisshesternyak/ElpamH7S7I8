@@ -121,11 +121,11 @@ typedef struct
 typedef struct
 {
   AudioFileInfo_t file_info;
-  BufferState_t buff_state;
-  AudioEvent_t event;
+  volatile BufferState_t buff_state;
+  volatile AudioEvent_t event;
   SinTask_t sin_task;
   AudioType_t type;
-  AudioPriority_t priority;
+  volatile AudioPriority_t priority;
 
   volatile bool is_playing;
   volatile bool is_recording;

@@ -19,7 +19,7 @@
 #define ADC_TASK_AMP 		100U
 #define ADC_TASK_DRV 		3000U
 
-#define ADC_AMP_PARAM 		146U
+#define ADC_AMP_PARAM 		232U
 #define ADC_DRV_PARAM 		6060U
 
 typedef enum
