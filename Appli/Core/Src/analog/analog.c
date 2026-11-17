@@ -41,7 +41,9 @@ uint16_t get_adc_value_average (ADC_channel n_ch)
   uint32_t acc_val = 0;
   for (uint8_t i = 0; i < count; i++)
   {
-    acc_val += get_adc_value(ADC_CURRENT_MEAS);
+    acc_val += adc_buff[n_ch];
+    for (uint8_t j = 0; j < 100; j++)
+      __NOP();
   }
   return acc_val/count;
 }
