@@ -2,6 +2,7 @@
 #include "stm32h7rsxx_hal.h"
 #include "adc.h"
 #include <stdio.h>
+#include "cmsis_os2.h"
 
 //static uint16_t adc_buff[ADC_BUFF_SIZE];
 static uint16_t adc_buff[ADC_BUFF_SIZE] __attribute__((section(".noncacheable_buffer"), aligned(32)));
@@ -37,13 +38,12 @@ uint16_t get_adc_value_average (ADC_channel n_ch)
 {
   if(n_ch >= ADC_BUFF_SIZE) return 0;
 
-  const uint16_t count = 128;
+  const uint16_t count = 50;
   uint32_t acc_val = 0;
   for (uint8_t i = 0; i < count; i++)
   {
     acc_val += adc_buff[n_ch];
-    for (uint8_t j = 0; j < 100; j++)
-      __NOP();
+    osDelay(1);
   }
   return acc_val/count;
 }

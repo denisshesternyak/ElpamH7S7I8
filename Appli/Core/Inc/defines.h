@@ -23,7 +23,7 @@
 #define MAINTENANCE_PASSWORD 	"9999"
 
 #define VER_MAJOR  		1
-#define VER_MINOR  		18
+#define VER_MINOR  		21
 
 #define LCD_USART_TEXT_Y        300
 #define LCD_USART_TEXT_X        5
@@ -63,8 +63,8 @@
 #define VOLUME_75mV		7
 
 #define TIME_BETWEEN_SILENT_TEST 1666
-#define TIME_BETWEEN_AMP_TEST  1425
-#define TIME_BETWEEN_DRV_TEST  1345
+#define TIME_BETWEEN_AMP_TEST  10000
+#define TIME_BETWEEN_DRV_TEST  10000
 
 
 #endif /* INC_DEFINES_H_ */

@@ -849,7 +849,7 @@ void RunBatteriesTest(bool prev_menu)
     send_batt_lcd_event(SYSTEM_OVER_VO, over_vo);
     LOG_INFO("OVER_VO %d", over_vo);
 
-    uint16_t val_adc = get_adc_value(ADC_24V);
+    uint16_t val_adc = get_adc_value_average(ADC_24V);
     uint16_t val_mv  = getRDataD(ADC_24V_DIV, val_adc);
     cmp_with_delta(ADC_TASK_24V, val_mv, 1000);
     LOG_INFO("Batt 24V: ADC %d, %dmV", val_adc, val_mv);
@@ -885,29 +885,39 @@ void RunAmplifiresTest(bool prev_menu)
 
   lcd_notify_start_task_low(AUDIO_TEST, SINUS_420HZ_120S,
                             get_sinus_menu_items_str((uint8_t)SINUS_420HZ_120S, LANG_EN));
-  osDelay(50);
+  osDelay(100);
   FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
 
   for (uint8_t i = 0; i < AMP_COUNT; i++) {
     if (test_should_abort(apmplifiresTestMunu)) break;
 
     tester_amp_turn_on(i);
-    osDelay(TIME_BETWEEN_AMP_TEST);
+    osDelay(425);
+    uint16_t amp_adc = 0;
+    uint16_t cur_adc = 0;
+    uint32_t amp_adc_accum = 0;
+    uint32_t cur_adc_accum = 0;
+    const uint16_t count = 1000;
 
-    uint16_t val_adc = get_adc_value(ADC_AMPLIFIER_MEAS);
-    uint16_t val_mv = val_adc * amp_param / 4096;
+    for (uint16_t j = 0; j<count; j++) {
+      amp_adc_accum += get_adc_value(ADC_AMPLIFIER_MEAS);
+      cur_adc_accum += get_adc_value(ADC_CURRENT_MEAS);
 
-//    uint16_t val_mv  = getRDataD(ADC_AMP_DIV, val_adc);
+      osDelay(1);
+    }
+
+    amp_adc = amp_adc_accum/count;
+    cur_adc = cur_adc_accum/count;
+
+    uint16_t val_mv = amp_adc * amp_param / 4096;
     bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 20);
 
     StatusTest_t status = res ? STATUS_OK : STATUS_BAD_M;
     if (!res) FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_BAD);
     Report_SetStatus(REPORT_LIST_AMP_DRV_1 + i, res);
 
-    LOG_INFO("Amp %d: ADC %d, %dmV %s", i + 1, val_adc, val_mv, StatusToString(status));
-
-    val_adc = get_adc_value(ADC_CURRENT_MEAS);
-    LOG_INFO("Cur %d: ADC %d", i + 1, val_adc);
+    LOG_INFO("Amp %d: ADC %d, %dmV %s", i + 1, amp_adc, val_mv, StatusToString(status));
+    LOG_INFO("Cur %d: ADC %d", i + 1, cur_adc);
 
     tester_amp_turn_off(i);
     system_status.amplifier_driver[i] = res;
@@ -944,7 +954,7 @@ void RunDriversTest(bool prev_menu)
   FaultsDisplay_SetStatus(STATUS_LIST_DRV, STATUS_LIST_BAD);
 
   lcd_notify_start_task_low(AUDIO_QUIET, SINUS_420HZ_120S, NULL);
-  osDelay(50);
+  osDelay(100);
 
   for (uint8_t i = 0; i < DRV_COUNT; i++) {
     if (test_should_abort(driversTestMenu)) break;
@@ -952,24 +962,26 @@ void RunDriversTest(bool prev_menu)
     tester_amp_turn_on(i);
     osDelay(50);
     OSC_ON;
-    osDelay(TIME_BETWEEN_DRV_TEST);
+    osDelay(325);
 
-    uint16_t drv_adc = get_adc_value(ADC_DRIVER_MEAS);
+    uint16_t drv_adc = 0;
+    uint16_t cur_adc = 0;
+    uint32_t drv_adc_accum = 0;
+    uint32_t cur_adc_accum = 0;
+    const uint16_t count = 1000;
+
+    for (uint16_t j = 0; j<count; j++) {
+      drv_adc_accum += get_adc_value(ADC_DRIVER_MEAS);
+      cur_adc_accum += get_adc_value(ADC_CURRENT_MEAS);
+
+      osDelay(1);
+    }
+
+    drv_adc = drv_adc_accum/count;
+    cur_adc = cur_adc_accum/count;
+
     LOG_INFO("Drv %d: ADC %d", i + 1, drv_adc);
-
-//    uint16_t drv_mv  = getRDataD(ADC_DRV_DIV, drv_adc);
-//    cmp_with_delta(ADC_TASK_DRV, drv_mv, 100);
-//    LOG_INFO("Drv %d: ADC %d, %dmV", i + 1, drv_adc, drv_mv);
-
-//    uint16_t amp_adc = get_adc_value(ADC_AMPLIFIER_MEAS);
-//    uint16_t amp_mv = getRDataD(ADC_AMP_DIV, amp_adc);
-//    LOG_INFO("Amp %d: ADC %d, %dmV", i + 1, amp_adc, amp_mv);
-
-    uint16_t cur_adc = get_adc_value(ADC_CURRENT_MEAS);
     LOG_INFO("Cur %d: ADC %d", i + 1, cur_adc);
-
-//    uint16_t cur_mv = getRDataD(ADC_CUR_DIV, cur_adc);
-//    LOG_INFO("Cur %d: ADC %d, %dmV", i + 1, cur_adc, cur_mv);
 
     bool res = false;
     StatusTest_t status = STATUS_BAD_M;
@@ -1680,10 +1692,25 @@ void test_amp_drv (void)
     FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
 
     tester_amp_turn_on(i);
-    osDelay(1425);
+    osDelay(425);
 
-    uint16_t val_adc = get_adc_value(ADC_AMPLIFIER_MEAS);
-    uint16_t val_mv = getRDataD(ADC_AMP_DIV, val_adc);
+    uint16_t amp_adc = 0;
+    uint16_t cur_adc = 0;
+    uint32_t amp_adc_accum = 0;
+    uint32_t cur_adc_accum = 0;
+    const uint16_t count = 1000;
+
+    for (uint16_t j = 0; j<count; j++) {
+      amp_adc_accum += get_adc_value(ADC_AMPLIFIER_MEAS);
+      cur_adc_accum += get_adc_value(ADC_CURRENT_MEAS);
+
+      osDelay(1);
+    }
+
+    amp_adc = amp_adc_accum/count;
+    cur_adc = cur_adc_accum/count;
+
+    uint16_t val_mv = getRDataD(ADC_AMP_DIV, amp_adc);
     bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 20);
     StatusTest_t status;
     const char *status_msg = "";
@@ -1699,11 +1726,8 @@ void test_amp_drv (void)
     }
     Report_SetStatus(REPORT_LIST_AMP_DRV_1+i, res);
 
-    LOG_INFO("Amp %d: ADC %d, %dmV, res %s", i+1, val_adc, val_mv, status_msg);
-
-    val_adc = get_adc_value(ADC_CURRENT_MEAS);
-    val_mv = getRDataD(ADC_CUR_DIV, val_adc);
-    LOG_INFO("Cur %d: ADC %d, %dmV", i+1, val_adc, val_mv);
+    LOG_INFO("Amp %d: ADC %d, %dmV, res %s", i+1, amp_adc, val_mv, status_msg);
+    LOG_INFO("Cur %d: ADC %d, %dmV", i+1, cur_adc);
 
     tester_amp_turn_off(i);
     system_status.amplifier_driver[i] = res;
