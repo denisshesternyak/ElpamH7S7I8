@@ -35,7 +35,7 @@ LogLevel_t logger_get_level(void);
 void logger_msg(LogLevel_t level, const char *fmt, ...);
 
 #define LOG_DEBUG(...)  logger_msg(LOG_DEBUG, __VA_ARGS__)
-#define LOG_INFO(fmt, ...)   logger_msg(LOG_INFO,  fmt, ##__VA_ARGS__)
+#define LOG_INFO(...)   logger_msg(LOG_INFO,  __VA_ARGS__)
 #define LOG_WARN(...)   logger_msg(LOG_WARN,  __VA_ARGS__)
 #define LOG_ERROR(...)  logger_msg(LOG_ERROR, __VA_ARGS__)
 #define LOG_FATAL(...)  logger_msg(LOG_FATAL, __VA_ARGS__)
