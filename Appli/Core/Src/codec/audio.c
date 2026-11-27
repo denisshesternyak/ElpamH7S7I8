@@ -20,7 +20,11 @@
 
 #define CODEC_I2S_HANDLER	&hi2s6
 
-Audio_Player_t player;
+#define COUNT_PROGRESS  		10U
+//#define CNVR_VOL(vol) 			((MIN_VOLUME_CODEC + ((vol) - MIN_VOLUME) * 55 / 42))
+#define CNVR_VOL(vol) 			((MAX_VOLUME - (vol)) * 40 / 42)
+
+static Audio_Player_t player;
 
 static uint8_t dma_buffer_tx[AUDIO_BUFFER_SIZE] __attribute__((section(".extram")));
 static int16_t dma_buffer_rx[DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
@@ -931,7 +935,7 @@ static void start_playback (void)
 
   hi2s6.Init.MCLKOutput = I2S_MCLKOUTPUT_ENABLE;
   hi2s6.Init.Mode = I2S_MODE_MASTER_TX;
-  hi2s6.Init.AudioFreq = I2S_AUDIOFREQ_44K;
+  hi2s6.Init.AudioFreq = I2S_AUDIOFREQ_48K;
   HAL_I2S_Init(CODEC_I2S_HANDLER);
   HAL_I2S_Transmit_DMA(CODEC_I2S_HANDLER, (uint16_t*) dma_buffer_tx, AUDIO_HALF_BUFFER_SIZE);
 //	audio_set_volume(player.volume);
