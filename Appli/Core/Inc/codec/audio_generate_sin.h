@@ -5,37 +5,35 @@
 #include "audio_types.h"
 
 #define WAVE_TABLE_SIZE 	1024
-#define SAMPLE_RATE     	48000
-#define FADE_IN_SAMPLE     	129600	// 2700ms * SAMPLE_RATE / 1000
-#define FADE_IN_STEP     	259     // 32767 / FADE_IN_SAMPLE * 1024
-#define FADE_OUT_SAMPLE     	129600	// 2700ms * SAMPLE_RATE / 1000
-#define FADE_OUT_STEP     	259	// 32767 / FADE_OUT_SAMPLE * 1024
-#define FADE_IN_SAMPLE_TEST     220	// 5ms * SAMPLE_RATE / 1000
-#define FADE_IN_STEP_TEST     	152516	// 32767 / FADE_IN_SAMPLE_TEST * 1024
+#define SAMPLE_RATE     	47831U // not 48 kHz due to a clocking error 0.35%
 
-#define FREQ_836 		836
-#define FREQ_856		856
+#define FADE_IN_SAMPLE          ((2700ULL * SAMPLE_RATE) / 1000ULL)
+#define FADE_IN_STEP            ((uint32_t)((32767ULL * 1024) / FADE_IN_SAMPLE))
+#define FADE_IN_SAMPLE_TEST     ((5ULL * SAMPLE_RATE) / 1000ULL)
+#define FADE_IN_STEP_TEST       ((uint32_t)((32767ULL * 1024) / FADE_IN_SAMPLE_TEST))
+#define FADE_OUT_SAMPLE     	((2700ULL * SAMPLE_RATE) / 1000ULL)
+#define FADE_OUT_STEP     	((uint32_t)((32767ULL * 1024) / FADE_OUT_SAMPLE))
 
 //(1U << 32) / (SAMPLE_RATE / FREQ)
-#define PHASE_INC_100		8947849
-#define PHASE_INC_250		22369621U
-#define PHASE_INC_300		26843546U
-#define PHASE_INC_400		35791394U
-#define PHASE_INC_420		37580964U
-#define PHASE_INC_425		38028356U
+#define PHASE_INC_100		((uint32_t)((100ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_250		((uint32_t)((250ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_300		((uint32_t)((300ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_400		((uint32_t)((400ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_420		((uint32_t)((420ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_425		((uint32_t)((425ULL << 32) / SAMPLE_RATE))
 
-#define PHASE_INC_480		42949673U
-#define PHASE_INC_1022		91447012U
-#define PHASE_INC_560		50107952U
-#define PHASE_INC_580		51897521U
+#define PHASE_INC_480		((uint32_t)((480ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_1022		((uint32_t)((1022ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_560		((uint32_t)((560ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_580		((uint32_t)((580ULL << 32) / SAMPLE_RATE))
 
-#define PHASE_INC_500		44739243U
-#define PHASE_INC_800		71582788U
-#define PHASE_INC_836		74804014U
-#define PHASE_INC_856		76593583U
-#define PHASE_INC_1000		89478485U
-#define PHASE_INC_1020		91268055U
-#define PHASE_INC_20000		1789569707U
+#define PHASE_INC_500		((uint32_t)((500ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_800		((uint32_t)((800ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_836		((uint32_t)((836ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_856		((uint32_t)((856ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_1000          ((uint32_t)((1000ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_1020		((uint32_t)((1020ULL << 32) / SAMPLE_RATE))
+#define PHASE_INC_20000		1759223108U
 
 typedef struct
 {

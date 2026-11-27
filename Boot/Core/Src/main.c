@@ -237,7 +237,7 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL2.PLLM = 2;
   RCC_OscInitStruct.PLL2.PLLN = 50;
   RCC_OscInitStruct.PLL2.PLLP = 4;
-  RCC_OscInitStruct.PLL2.PLLQ = 4;
+  RCC_OscInitStruct.PLL2.PLLQ = 49;
   RCC_OscInitStruct.PLL2.PLLR = 2;
   RCC_OscInitStruct.PLL2.PLLS = 3;
   RCC_OscInitStruct.PLL2.PLLT = 2;
