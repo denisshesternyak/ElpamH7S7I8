@@ -37,7 +37,7 @@
 
 #define MAX_VOLUME_PLAYBACK    	150
 #define MIN_VOLUME_PLAYBACK    	0
-#define CUR_VOLUME_PLAYBACK    	150
+#define CUR_VOLUME_PLAYBACK    	71
 
 #define MAX_AMP_DRV_PARAMS    	9999
 

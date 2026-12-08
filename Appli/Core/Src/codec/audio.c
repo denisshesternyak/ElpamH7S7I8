@@ -146,7 +146,7 @@ uint8_t audio_read_volume (void)
   if (!eeprom_read_object(EEPROM_SLOT_VOLUME, &volume, sizeof(volume)))
   {
     LOG_ERROR("Failure to read volume from EEPROM");
-    volume = MAX_VOLUME_PLAYBACK;
+    volume = CUR_VOLUME_PLAYBACK;
     eeprom_write_object(EEPROM_SLOT_VOLUME, &volume, sizeof(volume));
   }
   else {

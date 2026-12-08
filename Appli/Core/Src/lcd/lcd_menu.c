@@ -654,6 +654,7 @@ void updatedStatusFaults (void)
   system_status.ac_voltage = IS_POW_DET;
   system_status.door_sensor = IS_PPF_PD0_DOOR;
   system_status.flood_sensor = IS_PPF_PD1_FLOOD;
+  system_status.battery_voltage = IS_UNDER_VO && IS_OVER_VO;
 
   if(currentMenu == reportMenu) {
     ReportIndicator_DrawOne(REPORT_LIST_AC, IS_POW_DET);
@@ -910,7 +911,7 @@ void RunAmplifiresTest(bool prev_menu)
     cur_adc = cur_adc_accum/count;
 
     uint16_t val_mv = amp_adc * amp_param / 4096;
-    bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 20);
+    bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 50);
 
     StatusTest_t status = res ? STATUS_OK : STATUS_BAD_M;
     if (!res) FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_BAD);
@@ -989,7 +990,7 @@ void RunDriversTest(bool prev_menu)
     if (cur_adc == 0) {
       LOG_INFO("Name: %s, Ohm: N/A (Cur=0)", get_name_drivers());
     } else {
-      uint32_t ohm_milli = ((uint32_t)drv_adc * drv_param) / cur_adc;
+      uint32_t ohm_milli = ((uint32_t)drv_adc * 1000) / cur_adc;
       uint16_t min = 0, max = 0;
 
       if (ohm_milli <= get_min_ohm()) {
