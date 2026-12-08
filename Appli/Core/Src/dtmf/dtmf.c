@@ -10,6 +10,7 @@
 #include "lcd_types.h"
 #include "defines.h"
 #include "lcd_strings_menu.h"
+#include "test_types.h"
 
 #define DTMF_TEST_NUMBER 	0
 
@@ -54,6 +55,7 @@ static void dtmf_stop (void);
 static void notify_audio (AudioEvent_t event, AudioType_t type);
 static void notify_arming (bool arming);
 static void notify_audio_start_task_medium (AudioType_t type, SinTask_t task);
+static void notify_test_start (TestEvent_t event);
 
 #if DTMF_TEST_NUMBER
 #define DTMF_AMP 		15000
@@ -338,24 +340,28 @@ static void digit_handler (char digit)
       LOG_INFO("DTMF command '*I_WAIL'");
       dtmf_stop();
       notify_audio_start_task_medium(AUDIO_SIN, SINUS_REGULAR_120S);
+      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '2')
     {
       LOG_INFO("DTMF command '*CHEM_A'");
       dtmf_stop();
       notify_audio_start_task_medium(AUDIO_SIN, SINUS_CHEMICAL_90S);
+      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '3')
     {
       LOG_INFO("DTMF command '*A_CLR1'");
       dtmf_stop();
       notify_audio_start_task_medium(AUDIO_SIN, SINUS_ALL_CLEAR_60S);
+      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '4')
     {
       LOG_INFO("DTMF command '*A_CLR2'");
       dtmf_stop();
       notify_audio_start_task_medium(AUDIO_SIN, SINUS_ALL_CLEAR_120S);
+      notify_test_start (TEST_START_SINUS);
     }
   }
 }
@@ -390,4 +396,10 @@ static void notify_audio_start_task_medium (AudioType_t type, SinTask_t task)
 	  .filename = get_sinus_menu_items_str(task, 0) } };
 
   osMessageQueuePut(xAudioQueueHandle, &audio_notify, 0, 10);
+}
+
+static void notify_test_start (TestEvent_t event)
+{
+  TestADMessage_t test_msg = { .event = event, .data = NULL };
+  osMessageQueuePut(xTestADQueueHandle, &test_msg, 0, 10);
 }

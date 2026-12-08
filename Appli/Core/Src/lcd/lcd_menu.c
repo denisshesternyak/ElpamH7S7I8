@@ -196,6 +196,7 @@ static void lcd_inactivity_timeout ();
 
 static void siren_info_prepare_action (void);
 static void sinus_info_prepare_action (void);
+static void sinus_info_post_action (void);
 static void draw_textFilename (void);
 static void check_playing_and_stop ();
 
@@ -1165,6 +1166,7 @@ static void prepare_sinuse_items (void)
 
     item->submenu = sinusInfoMenu;
     item->prepareAction = &sinus_info_prepare_action;
+    item->postAction = &sinus_info_post_action;
   }
 
   sinusMenu->itemCount = SINUS_ITEM_COUNT;
@@ -1243,7 +1245,10 @@ static void sinus_info_prepare_action (void)
 
   lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
   lcd_notify_start_task_low(AUDIO_SIN, (SinTask_t) currentMenu->currentSelection, item->name[GetLanguage()]);
+}
 
+static void sinus_info_post_action (void)
+{
   TestADMessage_t test_msg = { .event = TEST_START_SINUS, .data = NULL };
   xQueueSend(xTestADQueueHandle, &test_msg, portMAX_DELAY);
 }
@@ -1796,6 +1801,9 @@ static void run_hot_playback(SinTask_t task)
   currentMenu->textFilename = get_sinus_menu_items_str(task, GetLanguage());
   clear_position(currentMenu);
   draw_menuScreen(true);
+
+  TestADMessage_t test_msg = { .event = TEST_START_SINUS, .data = NULL };
+  xQueueSend(xTestADQueueHandle, &test_msg, portMAX_DELAY);
 }
 
 bool hot_key_handle_button (KeyEvent_t event)
