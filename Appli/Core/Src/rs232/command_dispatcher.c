@@ -16,12 +16,14 @@
 #include "app_freertos.h"
 #include "keyboard.h"
 #include "test_types.h"
+#include "lcd_strings_menu.h"
 
 // Extern UART handler for debug output (optional)
 
 static void send_btn_notify (KeyCode_t btn);
 static void notify_arming (bool arming);
 static void notify_audio (AudioEvent_t event, AudioType_t type);
+static void notify_audio_start_task_high (AudioType_t type, SinTask_t task);
 static void notify_value (AudioEvent_t event, uint16_t value);
 
 static outputs_handler_t all_outputs_on_handler = NULL;
@@ -70,6 +72,7 @@ void handle_all_clear_1 (UART_HandleTypeDef *huart)
   LOG_INFO("'*A_CLR1' - got the command");
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
+  notify_audio_start_task_high(AUDIO_SIN, SINUS_ALL_CLEAR_60S);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: ALL CLEAR 1\r\n");
@@ -89,6 +92,7 @@ void handle_all_clear_2 (UART_HandleTypeDef *huart)
   LOG_INFO("'*A_CLR2' - got the command");
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
+  notify_audio_start_task_high(AUDIO_SIN, SINUS_ALL_CLEAR_120S);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: ALL CLEAR 2\r\n");
@@ -109,6 +113,7 @@ void handle_alarm (UART_HandleTypeDef *huart)
     LOG_INFO("'*I_WAIL' - got the command");
     notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
     notify_audio(AUDIO_START, AUDIO_MOTOROLA);
+    notify_audio_start_task_high(AUDIO_SIN, SINUS_REGULAR_120S);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: ALARM (WAIL)\r\n");
@@ -128,6 +133,7 @@ void handle_chemical (UART_HandleTypeDef *huart)
   LOG_INFO("'*CHEM_A' - got the command");
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
+  notify_audio_start_task_high(AUDIO_SIN, SINUS_CHEMICAL_90S);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: CHEMICAL ALARM\r\n");
@@ -164,10 +170,10 @@ void handle_cancel (UART_HandleTypeDef *huart)
 {
     LOG_INFO("'*CANCEL' - got the command");
     system_status_set_mode(SYSTEM_MODE_CANCEL_DELAYED);
-    notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
+    notify_audio(AUDIO_PREPARE_STOP, AUDIO_CURRENT_TYPE);
 
-    LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
-    osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 10);
+//    LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
+//    osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 10);
 
 //    all_outputs_off_handler();
 
@@ -608,6 +614,19 @@ static void notify_audio (AudioEvent_t event, AudioType_t type)
   {
     LOG_WARN("The event from MOTOROLA cannot be handled. The audio queue is full");
   }
+}
+
+static void notify_audio_start_task_high (AudioType_t type, SinTask_t task)
+{
+  AudioNotify_t audio_notify = {
+      .event = AUDIO_START,
+      .priority = AUDIO_PRIORITY_HIGH,
+      .sample = {
+	  .type = type,
+	  .sin_task = task,
+	  .filename = get_sinus_menu_items_str(task, 0) } };
+
+  osMessageQueuePut(xAudioQueueHandle, &audio_notify, 0, 10);
 }
 
 static void notify_value (AudioEvent_t event, uint16_t value)

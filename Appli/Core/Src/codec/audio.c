@@ -741,13 +741,13 @@ static void audio_start_motorola (void)
   if(player.is_motorola || !player.is_arming)
     return;
 
-  system_status.main_tone = true;
+//  system_status.main_tone = true;
 
-  audio_start_amp_drv();
+//  audio_start_amp_drv();
 
   player.is_motorola = true;
-  audio_cmd_IN2R_enable();
-  osDelay(1);
+//  audio_cmd_IN2R_enable();
+//  osDelay(1);
 
   LOG_INFO("Start playback motorola");
 
@@ -761,13 +761,13 @@ static void audio_play_motorola (void)
 
 static void audio_stop_motorola (void)
 {
-  system_status.main_tone = false;
+//  system_status.main_tone = false;
 
   player.is_motorola = false;
 
-  audio_cmd_IN2R_disable();
-  osDelay(1);
-  audio_stop_amp_drv();
+//  audio_cmd_IN2R_disable();
+//  osDelay(1);
+//  audio_stop_amp_drv();
 
   LOG_INFO("Stop playback motorola");
 }
@@ -953,6 +953,13 @@ static void stop_playback (bool is_return)
   hi2s6.Init.MCLKOutput = I2S_MCLKOUTPUT_DISABLE;
   HAL_I2S_Init(CODEC_I2S_HANDLER);
 
+  if (player.is_motorola)
+  {
+    player.is_motorola = false;
+    LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
+    xQueueSend(xLCDQueueHandle, &lcd_event, portMAX_DELAY);
+    return;
+  }
   if (is_return)
   {
     LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_BTN, .btn = {
