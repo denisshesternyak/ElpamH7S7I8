@@ -80,6 +80,17 @@ void audio_generate_sine (Audio_Player_t *player,
     }
     else if (inc_data.total_samples_generated > inc_data.duration - fade_out_sample)
     {
+      if (inc_data.total_samples_generated >= inc_data.duration)
+      {
+        uint32_t bytes_to_clear = (samples_per_channel - i) * 4;
+        if (bytes_to_clear > 0)
+          memset(buffer + buffer_idx, 0, bytes_to_clear);
+        player->duration = 100;
+        player->is_prepare_stoped = true;
+        player->is_fade_stoped = true;
+        return;
+      }
+
       uint64_t fade_out = inc_data.duration - inc_data.total_samples_generated;
       apply_fade(&sample_left, &sample_right, fade_out, fade_out_step);
     }
