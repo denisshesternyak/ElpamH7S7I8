@@ -653,26 +653,35 @@ static void menu_draw_image (Menu *menu)
 void updatedStatusFaults (void)
 {
   system_status.ac_voltage = IS_POW_DET;
+  system_status.battery_voltage = IS_UNDER_VO;
+  system_status.charger_unit = IS_OVER_VO;
   system_status.door_sensor = IS_PPF_PD0_DOOR;
   system_status.flood_sensor = IS_PPF_PD1_FLOOD;
-  system_status.battery_voltage = IS_UNDER_VO && IS_OVER_VO;
 
   if(currentMenu == reportMenu) {
     ReportIndicator_DrawOne(REPORT_LIST_AC, IS_POW_DET);
+    ReportIndicator_DrawOne(REPORT_LIST_BATT, IS_UNDER_VO);
+    ReportIndicator_DrawOne(REPORT_LIST_CHARG, IS_OVER_VO);
     ReportIndicator_DrawOne(REPORT_LIST_DOOR, IS_PPF_PD0_DOOR);
     ReportIndicator_DrawOne(REPORT_LIST_FLOOD, IS_PPF_PD1_FLOOD);
   } else {
     Report_SetStatus(REPORT_LIST_AC, IS_POW_DET);
+    Report_SetStatus(REPORT_LIST_BATT, IS_UNDER_VO);
+    Report_SetStatus(REPORT_LIST_CHARG, IS_OVER_VO);
     Report_SetStatus(REPORT_LIST_DOOR, IS_PPF_PD0_DOOR);
     Report_SetStatus(REPORT_LIST_FLOOD, IS_PPF_PD1_FLOOD);
   }
 
   if(currentMenu == idleMenu) {
     FaultsDisplay_DrawOne(STATUS_LIST_AC_VOLTAGE, IS_POW_DET);
+    FaultsDisplay_DrawOne(STATUS_LIST_BATTERY, IS_UNDER_VO);
+    FaultsDisplay_DrawOne(STATUS_LIST_CHARGER, IS_OVER_VO);
     FaultsDisplay_DrawOne(STATUS_LIST_DOOR, IS_PPF_PD0_DOOR);
     FaultsDisplay_DrawOne(STATUS_LIST_FLOOD, IS_PPF_PD1_FLOOD);
   } else {
     FaultsDisplay_SetStatus(STATUS_LIST_AC_VOLTAGE, IS_POW_DET);
+    FaultsDisplay_SetStatus(STATUS_LIST_BATTERY, IS_UNDER_VO);
+    FaultsDisplay_SetStatus(STATUS_LIST_CHARGER, IS_OVER_VO);
     FaultsDisplay_SetStatus(STATUS_LIST_DOOR, IS_PPF_PD0_DOOR);
     FaultsDisplay_SetStatus(STATUS_LIST_FLOOD, IS_PPF_PD1_FLOOD);
   }
@@ -835,6 +844,9 @@ void RunBatteriesTest(bool prev_menu)
 
     pow_det = IS_POW_DET;
     send_batt_lcd_event(SYSTEM_MAINS, pow_det);
+    FaultsDisplay_SetStatus(STATUS_LIST_AC_VOLTAGE, pow_det);
+    Report_SetStatus(REPORT_LIST_AC, pow_det);
+    system_status.ac_voltage = pow_det;
     LOG_INFO("POW_DET %d", pow_det);
 
     osDelay(5000);
@@ -842,6 +854,9 @@ void RunBatteriesTest(bool prev_menu)
 
     under_vo = IS_UNDER_VO;
     send_batt_lcd_event(SYSTEM_UNDER_VO, under_vo);
+    FaultsDisplay_SetStatus(STATUS_LIST_BATTERY, under_vo);
+    Report_SetStatus(REPORT_LIST_BATT, under_vo);
+    system_status.battery_voltage = under_vo;
     LOG_INFO("UNDER_VO %d", under_vo);
 
     osDelay(5000);
@@ -849,17 +864,16 @@ void RunBatteriesTest(bool prev_menu)
 
     over_vo = IS_OVER_VO;
     send_batt_lcd_event(SYSTEM_OVER_VO, over_vo);
+    FaultsDisplay_SetStatus(STATUS_LIST_CHARGER, over_vo);
+    Report_SetStatus(REPORT_LIST_CHARG, over_vo);
+    system_status.charger_unit = over_vo;
     LOG_INFO("OVER_VO %d", over_vo);
 
     uint16_t val_adc = get_adc_value_average(ADC_24V);
     uint16_t val_mv  = getRDataD(ADC_24V_DIV, val_adc);
     cmp_with_delta(ADC_TASK_24V, val_mv, 1000);
-    LOG_INFO("Batt 24V: ADC %d, %dmV", val_adc, val_mv);
+    LOG_INFO("Battery voltage: ADC %d, %dmV", val_adc, val_mv);
 
-    bool res = pow_det && under_vo && over_vo;
-    FaultsDisplay_SetStatus(STATUS_LIST_BATTERY, res);
-    Report_SetStatus(REPORT_LIST_BATT, res);
-    system_status.battery_voltage = res;
     osDelay(50);
   } while (0);
 
