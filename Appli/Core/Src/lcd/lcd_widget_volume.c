@@ -30,7 +30,7 @@ static void volume_change_status (const char *str)
 void Volume_Init (void)
 {
   volumeIndex = 0;
-  uint8_t volume = audio_get_volume_task();
+  uint8_t volume = audio_read_volume();
 
   volumeBuffer[0] = volume / 100;
   volumeBuffer[1] = (volume / 10) % 10;

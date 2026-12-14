@@ -137,7 +137,6 @@ void audio_init (void)
   audio_cmd_init_power();
   audio_cmd_init_playback();
   audio_cmd_init_record();
-  audio_read_volume();
 }
 
 uint8_t audio_read_volume (void)
