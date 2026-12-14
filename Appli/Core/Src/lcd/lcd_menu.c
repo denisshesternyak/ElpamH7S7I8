@@ -1701,13 +1701,13 @@ void change_batt_srtatus(TestMsg_t *testMsg)
 
 void test_amp_drv (void)
 {
-  if (currentMenu != sinusInfoMenu) return;
+  if (currentMenu != sinusInfoMenu && !(is_motorola || is_dtmf)) return;
 
   LOG_INFO("Start amp/drv tests");
 
   for(uint8_t i=0; i < AMP_COUNT; i++)
   {
-    if (currentMenu != sinusInfoMenu) break;
+    if (currentMenu != sinusInfoMenu && !(is_motorola || is_dtmf)) break;
 
     FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
 

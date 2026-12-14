@@ -25,6 +25,7 @@ static void notify_arming (bool arming);
 static void notify_audio (AudioEvent_t event, AudioType_t type);
 static void notify_audio_start_task_high (AudioType_t type, SinTask_t task);
 static void notify_value (AudioEvent_t event, uint16_t value);
+static void notify_test_start (TestEvent_t event);
 
 static outputs_handler_t all_outputs_on_handler = NULL;
 static outputs_handler_t all_outputs_off_handler = NULL;
@@ -73,6 +74,7 @@ void handle_all_clear_1 (UART_HandleTypeDef *huart)
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
   notify_audio_start_task_high(AUDIO_SIN, SINUS_ALL_CLEAR_60S);
+  notify_test_start(TEST_START_SINUS);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: ALL CLEAR 1\r\n");
@@ -93,6 +95,7 @@ void handle_all_clear_2 (UART_HandleTypeDef *huart)
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
   notify_audio_start_task_high(AUDIO_SIN, SINUS_ALL_CLEAR_120S);
+  notify_test_start(TEST_START_SINUS);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: ALL CLEAR 2\r\n");
@@ -114,6 +117,7 @@ void handle_alarm (UART_HandleTypeDef *huart)
     notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
     notify_audio(AUDIO_START, AUDIO_MOTOROLA);
     notify_audio_start_task_high(AUDIO_SIN, SINUS_REGULAR_120S);
+    notify_test_start(TEST_START_SINUS);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: ALARM (WAIL)\r\n");
@@ -134,6 +138,7 @@ void handle_chemical (UART_HandleTypeDef *huart)
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
   notify_audio_start_task_high(AUDIO_SIN, SINUS_CHEMICAL_90S);
+  notify_test_start(TEST_START_SINUS);
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: CHEMICAL ALARM\r\n");
@@ -197,8 +202,7 @@ void handle_quiet_test (UART_HandleTypeDef *huart)
   LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_MOTOROLA };
   osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 10);
 
-  TestADMessage_t test_msg = { .event = TEST_START_SILENT, .data = NULL };
-  osMessageQueuePut(xTestADQueueHandle, &test_msg, 0, 10);
+  notify_test_start(TEST_START_SILENT);
 
   LOG_INFO("'*Q_TEST' - got the command");
 
@@ -642,3 +646,10 @@ static void notify_value (AudioEvent_t event, uint16_t value)
     LOG_WARN("The event from MOTOROLA cannot be handled. The audio queue is full");
   }
 }
+
+static void notify_test_start (TestEvent_t event)
+{
+  TestADMessage_t test_msg = { .event = event, .data = NULL };
+  osMessageQueuePut(xTestADQueueHandle, &test_msg, 0, 10);
+}
+
