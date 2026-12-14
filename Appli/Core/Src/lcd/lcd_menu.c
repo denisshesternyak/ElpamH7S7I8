@@ -818,7 +818,7 @@ void RunBatteriesTest(bool prev_menu)
 
   LOG_INFO("Start batteries test");
 
-  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
+//  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
   HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_RESET);
   osDelay(50);
   HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_SET);
@@ -879,7 +879,7 @@ void RunAmplifiresTest(bool prev_menu)
 
   LOG_INFO("Start amplifiers test");
 
-  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
+//  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
   HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_RESET);
   osDelay(50);
   HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_SET);
@@ -1243,7 +1243,7 @@ static void sinus_info_prepare_action (void)
 
   MenuResetProgressBar();
 
-  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
+//  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
   lcd_notify_start_task_low(AUDIO_SIN, (SinTask_t) currentMenu->currentSelection, item->name[GetLanguage()]);
 }
 
