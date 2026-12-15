@@ -44,6 +44,7 @@ bool metadata_path_update(const char *dest, uint32_t len);
 bool eeprom_read_object(uint16_t mem_addr, void *out, uint32_t size);
 bool eeprom_write_object(uint16_t mem_addr, const void *in, uint32_t size);
 bool eeprom_update_object(uint16_t mem_addr, void *obj, uint32_t size, void (*on_corrupt)(void *obj));
+bool eeprom_clear_slot(uint16_t slot, uint32_t size);
 
 extern FW_eeprom_t eeprom;
 

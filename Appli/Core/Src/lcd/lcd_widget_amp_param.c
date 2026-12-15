@@ -36,6 +36,7 @@ void AmpParam_Init (void)
     LOG_ERROR("Failure to read AMP_PARAM from EEPROM");
     value = ADC_AMP_PARAM;
     eeprom_write_object(EEPROM_SLOT_AMP_PARAM, &value, sizeof(value));
+    LOG_INFO("Wrote AMP_PARAM to EEPROM: %d", value);
   }
   else {
     LOG_INFO("Read AMP_PARAM from EEPROM: %d", value);

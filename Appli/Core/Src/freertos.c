@@ -431,6 +431,10 @@ void StartDefaultTask(void *argument)
   /* USER CODE BEGIN StartDefaultTask */
   analog_init();
   system_status_init();
+//  eeprom_clear_slot(EEPROM_SLOT_DRV_PARAM, 2);
+//  eeprom_clear_slot(EEPROM_SLOT_AMP_PARAM, 2);
+//  eeprom_clear_slot(EEPROM_SLOT_DRIVER, 1);
+//  eeprom_clear_slot(EEPROM_SLOT_VOLUME, 1);
 
 //  osDelay(1000);
 //  LOG_DEBUG("12v %d, 24v %d, cur %d, amp %d, drv %d",

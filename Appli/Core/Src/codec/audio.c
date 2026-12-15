@@ -148,6 +148,7 @@ uint8_t audio_read_volume (void)
     LOG_ERROR("Failure to read volume from EEPROM");
     volume = CUR_VOLUME_PLAYBACK;
     eeprom_write_object(EEPROM_SLOT_VOLUME, &volume, sizeof(volume));
+    LOG_INFO("Wrote VOLUME to EEPROM: %d", volume);
   }
   else {
     LOG_INFO("Read volume from EEPROM: %d", volume);

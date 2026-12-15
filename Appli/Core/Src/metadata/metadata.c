@@ -179,6 +179,23 @@ bool eeprom_update_object (uint16_t mem_addr,
   return result;
 }
 
+bool eeprom_clear_slot(uint16_t slot, uint32_t size)
+{
+    if (size == 0 || size > EEPROM_MAX_OBJECT_SIZE)
+        return false;
+
+    if (osMutexAcquire(MetaMutexHandle, osWaitForever) != osOK)
+        return false;
+
+    uint8_t buf[EEPROM_MAX_OBJECT_SIZE + sizeof(uint32_t)];
+    memset(buf, 0xFF, size + sizeof(uint32_t));
+
+    bool result = eeprom_write_raw(slot, buf, size + sizeof(uint32_t));
+
+    osMutexRelease(MetaMutexHandle);
+    return result;
+}
+
 static uint32_t fw_crc (const FW_eeprom_t *d)
 {
   return crc32_of(d, offsetof(FW_eeprom_t, crc32));
