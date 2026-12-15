@@ -21,6 +21,7 @@
 
 #define USED_SD 		1
 #define MAINTENANCE_PASSWORD 	"9999"
+#define DTMF_PASSWORD 	        "123"
 
 #define VER_MAJOR  		1
 #define VER_MINOR  		23

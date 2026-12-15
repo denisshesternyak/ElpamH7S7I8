@@ -15,7 +15,7 @@
 #define DTMF_TEST_NUMBER 	0
 
 #define FS 			48000.0f
-#define PASS_COUNT 		4
+#define PASS_COUNT 		3
 #define TRASH 			50000000000LL
 #define GOERTZEL_SHIFT  	14
 
@@ -40,7 +40,7 @@ static const char row_col[DTMF_HALF_COUNT_NUM][DTMF_HALF_COUNT_NUM] = {
 static bool is_pass_confirm;
 static char passwordBuffer[PASS_COUNT] = { 0 };
 static uint8_t passwordIndex = 0;
-static const char correctPassword[] = MAINTENANCE_PASSWORD;
+static const char correctPassword[] = DTMF_PASSWORD;
 static bool release_btn = false;
 static bool is_dtmf_running = false;
 
