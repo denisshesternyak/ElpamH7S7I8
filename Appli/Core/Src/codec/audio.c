@@ -114,13 +114,14 @@ static void audio_notify (AudioEvent_t event, AudioType_t type);
 
 void audio_init (void)
 {
+  memset(&player, 0, sizeof(player));
+
   HAL_GPIO_WritePin(CODEC_RESET_GPIO_Port, CODEC_RESET_Pin, GPIO_PIN_RESET);
   osDelay(10);
   HAL_GPIO_WritePin(CODEC_RESET_GPIO_Port, CODEC_RESET_Pin, GPIO_PIN_SET);
   osDelay(10);
 
-  memset(&player, 0, sizeof(player));
-//  memcpy(player.valid_volume_levels, valid_volume_levels, NUM_VALID_LEVELS);
+  //  memcpy(player.valid_volume_levels, valid_volume_levels, NUM_VALID_LEVELS);
 
   player.volume_level = 15;
   if (player.volume_level < 1)
@@ -956,6 +957,7 @@ static void stop_playback (bool is_return)
   if (player.is_motorola)
   {
     player.is_motorola = false;
+    player.priority = AUDIO_PRIORITY_IDLE;
     LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
     xQueueSend(xLCDQueueHandle, &lcd_event, portMAX_DELAY);
     return;
@@ -985,6 +987,16 @@ static void check_progress (void)
 bool audio_get_arming(void)
 {
     return player.is_arming;
+}
+
+bool audio_get_motorola(void)
+{
+    return player.is_motorola;
+}
+
+bool audio_get_playing(void)
+{
+    return player.is_playing;
 }
 
 void audio_volume_timeout (void)

@@ -15,6 +15,8 @@ void audio_arm_timeout (void);
 void audio_announcement_timeout (void);
 void audio_recording_timeout (void);
 bool audio_get_arming (void);
+bool audio_get_motorola (void);
+bool audio_get_playing(void);
 void audio_volume_timeout (void);
 uint8_t audio_read_volume (void);
 void audio_write_volume (uint8_t volume);
