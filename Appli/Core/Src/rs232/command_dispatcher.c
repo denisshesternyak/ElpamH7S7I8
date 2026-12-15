@@ -55,7 +55,7 @@ void handle_arm (UART_HandleTypeDef *huart)
 //  notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   notify_arming(true);
 //  all_outputs_on_handler();
-  LOG_INFO("'*_ARM__' - got the command");
+  LOG_INFO("Motorola '*_ARM__'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: ARM\r\n");
@@ -74,7 +74,7 @@ void handle_all_clear_1 (UART_HandleTypeDef *huart)
   if(!audio_get_arming() || audio_get_motorola()) return;
 
   system_status_set_mode(SYSTEM_MODE_ALL_CLEAR_1);
-  LOG_INFO("'*A_CLR1' - got the command");
+  LOG_INFO("Motorola '*A_CLR1'");
   if(audio_get_playing()) {
     notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
     osDelay(300);
@@ -100,7 +100,7 @@ void handle_all_clear_2 (UART_HandleTypeDef *huart)
   if(!audio_get_arming() || audio_get_motorola()) return;
 
   system_status_set_mode(SYSTEM_MODE_ALL_CLEAR_2);
-  LOG_INFO("'*A_CLR2' - got the command");
+  LOG_INFO("Motorola '*A_CLR2'");
   if(audio_get_playing()) {
     notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
     osDelay(300);
@@ -127,7 +127,7 @@ void handle_alarm (UART_HandleTypeDef *huart)
 
   system_status_set_mode(SYSTEM_MODE_ALARM_WAIL);
 
-    LOG_INFO("'*I_WAIL' - got the command");
+    LOG_INFO("Motorola '*I_WAIL'");
     if(audio_get_playing()) {
       notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
       osDelay(300);
@@ -153,7 +153,7 @@ void handle_chemical (UART_HandleTypeDef *huart)
   if(!audio_get_arming() || audio_get_motorola()) return;
 
   system_status_set_mode(SYSTEM_MODE_CHEMICAL);
-  LOG_INFO("'*CHEM_A' - got the command");
+  LOG_INFO("Motorola '*CHEM_A'");
   if(audio_get_playing()) {
     notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
     osDelay(300);
@@ -179,7 +179,7 @@ void handle_disarm (UART_HandleTypeDef *huart)
   system_status_set_mode(SYSTEM_MODE_CANCEL_IMMEDIATE);
 //  notify_audio(AUDIO_STOP, AUDIO_MOTOROLA);
   notify_arming(false);
-  LOG_INFO("'*DISARM' - got the command");
+  LOG_INFO("Motorola '*DISARM'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: DISARM\r\n");
@@ -195,7 +195,7 @@ void handle_disarm (UART_HandleTypeDef *huart)
  */
 void handle_cancel (UART_HandleTypeDef *huart)
 {
-    LOG_INFO("'*CANCEL' - got the command");
+    LOG_INFO("Motorola '*CANCEL'");
     system_status_set_mode(SYSTEM_MODE_CANCEL_DELAYED);
 
     if(is_double_cancel) {
@@ -233,7 +233,7 @@ void handle_quiet_test (UART_HandleTypeDef *huart)
 
   notify_test_start(TEST_START_SILENT);
 
-  LOG_INFO("'*Q_TEST' - got the command");
+  LOG_INFO("Motorola '*Q_TEST'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: QUIET TEST\r\n");
@@ -250,7 +250,7 @@ void handle_quiet_test (UART_HandleTypeDef *huart)
 void handle_reserve_1 (UART_HandleTypeDef *huart)
 {
   system_status_set_mode(SYSTEM_MODE_FUTURE_SIREN_1);
-  LOG_INFO("'*_WAIL_' - got the command");
+  LOG_INFO("Motorola '*_WAIL_'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: RESERVE 1\r\n");
@@ -267,7 +267,7 @@ void handle_reserve_1 (UART_HandleTypeDef *huart)
 void handle_reserve_2 (UART_HandleTypeDef *huart)
 {
   system_status_set_mode(SYSTEM_MODE_FUTURE_SIREN_2);
-  LOG_INFO("'*PWAIL_' - got the command");
+  LOG_INFO("Motorola '*PWAIL_'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: RESERVE 2\r\n");
@@ -284,7 +284,7 @@ void handle_reserve_2 (UART_HandleTypeDef *huart)
 void handle_reserve_3 (UART_HandleTypeDef *huart)
 {
   system_status_set_mode(SYSTEM_MODE_FUTURE_SIREN_3);
-  LOG_INFO("'*YELP__' - got the command");
+  LOG_INFO("Motorola '*YELP__'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: RESERVE 3\r\n");
@@ -301,7 +301,7 @@ void handle_reserve_3 (UART_HandleTypeDef *huart)
 void handle_remote_pa (UART_HandleTypeDef *huart)
 {
   system_status_set_mode(SYSTEM_MODE_VOICE);
-  LOG_INFO("'*_VOICE' - got the command");
+  LOG_INFO("Motorola '*_VOICE'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
     //sprintf(debug_msg, "CMD: REMOTE PA\r\n");
@@ -318,7 +318,7 @@ void handle_remote_pa (UART_HandleTypeDef *huart)
 void handle_reset (UART_HandleTypeDef *huart)
 {
   system_status_reset();
-  LOG_INFO("'*_VOICE' - got the command");
+  LOG_INFO("Motorola '*_VOICE'");
 
   system_status_set_mode(SYSTEM_MODE_RESET);
 
@@ -379,7 +379,7 @@ void volume_down_handler (uint16_t value)
  */
 void system_fill_report (UART_HandleTypeDef *huart)
 {
-  LOG_INFO("'*REPORT' - got the command");
+  LOG_INFO("Motorola '*REPORT'");
 
 //  system_status_set_mode(SYSTEM_MODE_REPORT);
 
