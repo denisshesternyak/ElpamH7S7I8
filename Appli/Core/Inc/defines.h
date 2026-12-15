@@ -19,7 +19,7 @@
 #define LOG_BACKUP_DIR_PATH_U 	((const TCHAR *)u"/log/backup")
 #define LOG_FILE_PATH_U 	((const TCHAR *)u"/log/log.txt")
 
-#define USED_SD 		1
+#define USED_SD 		0
 #define MAINTENANCE_PASSWORD 	"9999"
 #define DTMF_PASSWORD 	        "123"
 
@@ -61,7 +61,7 @@
 #define DOUBLE_CANCEL		2650
 #define VOLUME_TIMER		10
 #define VOLUME_FADE_STEP	7
-#define VOLUME_TEST		20
+#define VOLUME_TEST		10
 
 #define TIME_BETWEEN_SILENT_TEST 1666
 #define TIME_BETWEEN_AMP_TEST  10000
