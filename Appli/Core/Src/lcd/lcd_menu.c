@@ -2129,9 +2129,10 @@ static void sinus_info_menu_handler (KeyEvent_t event)
 	lcd_audio_notify(AUDIO_PREPARE_STOP, AUDIO_SIN);
 	return;
       }
-      lcd_audio_notify(AUDIO_STOP, AUDIO_SIN);
-      lcd_notify_volume(AUDIO_VOLUME_PREV_TASK, 0);
+      lcd_audio_notify(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_SIN);
       lcd_esc(sinusInfoMenu);
+      osDelay(300);
+      lcd_notify_volume(AUDIO_VOLUME_PREV_TASK, 0);
       break;
 
     case BTN_RETURN_MENU:

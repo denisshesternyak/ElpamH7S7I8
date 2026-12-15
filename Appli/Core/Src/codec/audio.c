@@ -53,7 +53,7 @@ static void audio_event (AudioNotify_t *audio_notify);
 static void audio_start (AudioNotify_t *audio_notify);
 static void audio_play (AudioNotify_t *audio_notify);
 static void audio_stop (AudioNotify_t *audio_notify);
-static void audio_prepare_stop (AudioNotify_t *audio_notify);
+static void audio_prepare_stop (AudioNotify_t *audio_notify, uint32_t fade, uint32_t fade_step);
 static void audio_pause (void);
 static void audio_timer (void);
 static void audio_volume (AudioVolume_t *volume);
@@ -63,7 +63,7 @@ static void audio_arming (bool val);
 static void audio_start_sinus (AudioNotify_t *audio_notify);
 static void audio_play_sinus (void);
 static void audio_stop_sinus (void);
-static void audio_prepare_stop_sinus (void);
+static void audio_prepare_stop_sinus (uint32_t fade, uint32_t fade_step);
 
 // SD
 static void audio_start_sd (AudioNotify_t *audio_notify);
@@ -226,7 +226,10 @@ static void audio_event (AudioNotify_t *audio_notify)
       audio_stop(audio_notify);
       break;
     case AUDIO_PREPARE_STOP:
-      audio_prepare_stop(audio_notify);
+      audio_prepare_stop(audio_notify, FADE_OUT_SAMPLE, FADE_OUT_STEP);
+      break;
+    case AUDIO_PREPARE_IMMEDIATE_STOP:
+      audio_prepare_stop(audio_notify, FADE_OUT_IMM, FADE_OUT_STEP_IMM);
       break;
     case AUDIO_PAUSE:
       audio_pause();
@@ -334,14 +337,14 @@ static void audio_stop (AudioNotify_t *audio_notify)
   player.priority = AUDIO_PRIORITY_IDLE;
 }
 
-static void audio_prepare_stop (AudioNotify_t *audio_notify)
+static void audio_prepare_stop (AudioNotify_t *audio_notify, uint32_t fade, uint32_t fade_step)
 {
 //	LOG_DEBUG("AUDIO_PREPARE_STOP");
 
   switch (player.type)
   {
     case AUDIO_SIN:
-      audio_prepare_stop_sinus();
+      audio_prepare_stop_sinus(fade, fade_step);
       break;
     case AUDIO_SD:
       audio_prepare_stop_sd();
@@ -598,12 +601,12 @@ static void audio_stop_sinus (void)
   LOG_INFO("Stop playback sinus");
 }
 
-static void audio_prepare_stop_sinus (void)
+static void audio_prepare_stop_sinus (uint32_t fade, uint32_t fade_step)
 {
   if (player.is_playing && !player.is_stoped)
   {
     player.event = AUDIO_PLAY;
-    set_fade_stop();
+    set_fade_stop(fade, fade_step);
   }
 }
 
@@ -745,6 +748,9 @@ static void audio_start_motorola (void)
 //  system_status.main_tone = true;
 
 //  audio_start_amp_drv();
+
+  player.volume_current = player.volume_task;
+  audio_set_volume_playback(player.volume_current);
 
   player.is_motorola = true;
 //  audio_cmd_IN2R_enable();

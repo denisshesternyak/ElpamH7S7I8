@@ -12,11 +12,12 @@ static uint32_t fade_in_sample;
 static uint32_t fade_in_step;
 static uint32_t fade_out_sample;
 static uint32_t fade_out_step;
-
+static uint32_t fade_stop_step;
 //interval_timer_t interval_timer;
 inc_data_t inc_data;
 
-static void apply_fade (int16_t *left, int16_t *right, uint64_t sample_idx, uint32_t step);
+static inline int32_t fade_gain (uint64_t sample_idx, uint32_t step);
+static void apply_fade (int16_t *left, int16_t *right, int32_t gain);
 static void generate_sample (uint8_t *buffer,
 			     uint32_t idx,
 			     int16_t left,
@@ -42,8 +43,8 @@ void audio_init_sin_table (void)
 }
 
 void audio_generate_sine (Audio_Player_t *player,
-			  uint8_t *buffer,
-			  uint32_t samples_per_channel)
+                          uint8_t *buffer,
+                          uint32_t samples_per_channel)
 {
   for (uint32_t i = 0; i < samples_per_channel; i++)
   {
@@ -52,31 +53,16 @@ void audio_generate_sine (Audio_Player_t *player,
     uint32_t index_ch1 = (phase_acc_ch1 >> 22) & (WAVE_TABLE_SIZE - 1);
     uint32_t index_ch2 = (phase_acc_ch2 >> 22) & (WAVE_TABLE_SIZE - 1);
 
-    int16_t sample_left = sin_table[index_ch1];
+    int16_t sample_left  = sin_table[index_ch1];
     int16_t sample_right = sin_table[index_ch2];
 
     inc_data.total_samples_generated++;
 
+    int32_t gain = 32767;
+
     if (inc_data.total_samples_generated < fade_in_sample)
     {
-      apply_fade(&sample_left, &sample_right, inc_data.total_samples_generated, fade_in_step);
-    }
-    else if (inc_data.fade_stop)
-    {
-      uint64_t fade_out = inc_data.total_samples_fade - inc_data.total_samples_generated;
-      apply_fade(&sample_left, &sample_right, fade_out, fade_out_step);
-
-      if (fade_out == 0)
-      {
-	uint32_t bytes_to_clear = (samples_per_channel - i - 1) * 4;
-	if (bytes_to_clear > 0)
-	  memset(buffer + buffer_idx + 4, 0, bytes_to_clear);
-
-	player->duration = 100;
-	player->is_prepare_stoped = true;
-	player->is_fade_stoped = true;
-	return;
-      }
+      gain = fade_gain(inc_data.total_samples_generated, fade_in_step);
     }
     else if (inc_data.total_samples_generated > inc_data.duration - fade_out_sample)
     {
@@ -90,19 +76,36 @@ void audio_generate_sine (Audio_Player_t *player,
         player->is_fade_stoped = true;
         return;
       }
-
-      uint64_t fade_out = inc_data.duration - inc_data.total_samples_generated;
-      apply_fade(&sample_left, &sample_right, fade_out, fade_out_step);
+      gain = fade_gain(inc_data.duration - inc_data.total_samples_generated,
+                       fade_out_step);
     }
+
+    if (inc_data.fade_stop)
+    {
+      if (inc_data.total_samples_generated >= inc_data.total_samples_fade)
+      {
+        uint32_t bytes_to_clear = (samples_per_channel - i) * 4;
+        if (bytes_to_clear > 0)
+          memset(buffer + buffer_idx, 0, bytes_to_clear);
+        player->duration = 100;
+        player->is_prepare_stoped = true;
+        player->is_fade_stoped = true;
+        return;
+      }
+
+      int32_t fg = fade_gain(inc_data.total_samples_fade - inc_data.total_samples_generated,
+			     fade_stop_step);
+      gain = (int32_t)(((int64_t)gain * fg) >> 15);
+    }
+
+    apply_fade(&sample_left, &sample_right, gain);
 
     generate_sample(buffer, buffer_idx, sample_left, sample_right);
 
     update_phase_and_increment();
 
     if (handle_ramp_transition(buffer, player, samples_per_channel, i))
-    {
       return;
-    }
   }
 
   player->duration = (inc_data.total_samples_generated * 100ULL) / inc_data.duration;
@@ -117,6 +120,7 @@ void init_generation (SinTask_t sinus)
   fade_in_step = FADE_IN_STEP;
   fade_out_sample = FADE_OUT_SAMPLE;
   fade_out_step = FADE_OUT_STEP;
+  fade_stop_step = FADE_OUT_STEP;
 
   switch (sinus)
   {
@@ -255,19 +259,42 @@ static void init_tone (ToneMode_t mode,
   }
 }
 
-void set_fade_stop ()
+void set_fade_stop (uint32_t fade, uint32_t fade_step)
 {
-  inc_data.total_samples_fade = inc_data.total_samples_generated + FADE_OUT_SAMPLE;
+  if (inc_data.fade_stop)
+  {
+    uint64_t remaining_old = inc_data.total_samples_fade - inc_data.total_samples_generated;
+    if (fade >= remaining_old)
+      return;
+
+    int32_t fg_old = fade_gain(remaining_old, fade_stop_step);
+
+    uint32_t new_step = (uint32_t)(((uint64_t)fg_old * 1024) / fade);
+    if (new_step == 0) new_step = 1;
+
+    inc_data.total_samples_fade = inc_data.total_samples_generated + fade;
+    fade_stop_step = new_step;
+    return;
+  }
+
+  inc_data.total_samples_fade = inc_data.total_samples_generated + fade;
+  fade_stop_step = fade_step;
   inc_data.fade_stop = true;
 }
 
-static void apply_fade (int16_t *left, int16_t *right, uint64_t sample_idx, uint32_t step)
+static inline int32_t fade_gain (uint64_t sample_idx, uint32_t step)
 {
-  uint32_t count = (uint32_t) (sample_idx * step >> 10);
-  if (count > 32767)
-    count = 32767;
-  *left = (count * (*left)) >> 15;
-  *right = (count * (*right)) >> 15;
+  uint32_t c = (uint32_t)((sample_idx * step) >> 10);
+  if (c > 32767) c = 32767;
+  return (int32_t)c;
+}
+
+static void apply_fade (int16_t *left, int16_t *right, int32_t gain)
+{
+  if (gain < 0)     gain = 0;
+  if (gain > 32767) gain = 32767;
+  *left  = (int16_t)(((int32_t)(*left)  * gain) >> 15);
+  *right = (int16_t)(((int32_t)(*right) * gain) >> 15);
 }
 
 static void generate_sample (uint8_t *buffer,

@@ -74,8 +74,10 @@ void handle_all_clear_1 (UART_HandleTypeDef *huart)
 
   system_status_set_mode(SYSTEM_MODE_ALL_CLEAR_1);
   LOG_INFO("'*A_CLR1' - got the command");
-  if(audio_get_playing())
-    notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
+  if(audio_get_playing()) {
+    notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
+    osDelay(300);
+  }
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
   notify_audio_start_task_high(AUDIO_SIN, SINUS_ALL_CLEAR_60S);
   notify_test_start(TEST_START_SINUS);
@@ -98,8 +100,10 @@ void handle_all_clear_2 (UART_HandleTypeDef *huart)
 
   system_status_set_mode(SYSTEM_MODE_ALL_CLEAR_2);
   LOG_INFO("'*A_CLR2' - got the command");
-  if(audio_get_playing())
-    notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
+  if(audio_get_playing()) {
+    notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
+    osDelay(300);
+  }
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
   notify_audio_start_task_high(AUDIO_SIN, SINUS_ALL_CLEAR_120S);
   notify_test_start(TEST_START_SINUS);
@@ -123,8 +127,10 @@ void handle_alarm (UART_HandleTypeDef *huart)
   system_status_set_mode(SYSTEM_MODE_ALARM_WAIL);
 
     LOG_INFO("'*I_WAIL' - got the command");
-    if(audio_get_playing())
-      notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
+    if(audio_get_playing()) {
+      notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
+      osDelay(300);
+    }
     notify_audio(AUDIO_START, AUDIO_MOTOROLA);
     notify_audio_start_task_high(AUDIO_SIN, SINUS_REGULAR_120S);
     notify_test_start(TEST_START_SINUS);
@@ -147,8 +153,10 @@ void handle_chemical (UART_HandleTypeDef *huart)
 
   system_status_set_mode(SYSTEM_MODE_CHEMICAL);
   LOG_INFO("'*CHEM_A' - got the command");
-  if(audio_get_playing())
-    notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
+  if(audio_get_playing()) {
+    notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
+    osDelay(300);
+  }
   notify_audio(AUDIO_START, AUDIO_MOTOROLA);
   notify_audio_start_task_high(AUDIO_SIN, SINUS_CHEMICAL_90S);
   notify_test_start(TEST_START_SINUS);

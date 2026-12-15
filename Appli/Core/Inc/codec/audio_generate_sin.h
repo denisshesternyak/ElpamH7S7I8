@@ -13,6 +13,8 @@
 #define FADE_IN_STEP_TEST       ((uint32_t)((32767ULL * 1024) / FADE_IN_SAMPLE_TEST))
 #define FADE_OUT_SAMPLE     	((2700ULL * SAMPLE_RATE) / 1000ULL)
 #define FADE_OUT_STEP     	((uint32_t)((32767ULL * 1024) / FADE_OUT_SAMPLE))
+#define FADE_OUT_IMM     	((200ULL * SAMPLE_RATE) / 1000ULL)
+#define FADE_OUT_STEP_IMM     	((uint32_t)((32767ULL * 1024) / FADE_OUT_IMM))
 
 //(1U << 32) / (SAMPLE_RATE / FREQ)
 #define PHASE_INC_100		((uint32_t)((100ULL << 32) / SAMPLE_RATE))
@@ -76,6 +78,6 @@ void audio_init_sin_table (void);
 void audio_generate_sine (Audio_Player_t *player, uint8_t *buffer, uint32_t samples_per_channel);
 void init_generation (SinTask_t sinus);
 void set_increment (uint32_t value_ch1, uint32_t value_ch2);
-void set_fade_stop ();
+void set_fade_stop (uint32_t fade, uint32_t fade_step);
 
 #endif /* INC_CODEC_AUDIO_GENERATE_SIN_H_ */
