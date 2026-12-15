@@ -902,6 +902,7 @@ void DoubleCancelCallback(void *argument)
 {
   /* USER CODE BEGIN DoubleCancelCallback */
   lcd_double_cancel_timeout();
+  motorola_double_cancel_timeout();
   /* USER CODE END DoubleCancelCallback */
 }
 

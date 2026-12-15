@@ -30,6 +30,7 @@ static void notify_test_start (TestEvent_t event);
 
 static outputs_handler_t all_outputs_on_handler = NULL;
 static outputs_handler_t all_outputs_off_handler = NULL;
+volatile static bool is_double_cancel = false;
 
 // Buffer for debug messages
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)
@@ -196,7 +197,14 @@ void handle_cancel (UART_HandleTypeDef *huart)
 {
     LOG_INFO("'*CANCEL' - got the command");
     system_status_set_mode(SYSTEM_MODE_CANCEL_DELAYED);
-    notify_audio(AUDIO_PREPARE_STOP, AUDIO_CURRENT_TYPE);
+
+    if(is_double_cancel) {
+      notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
+    } else {
+      notify_audio(AUDIO_PREPARE_STOP, AUDIO_CURRENT_TYPE);
+      is_double_cancel = true;
+      osTimerStart(DoubleCancelTimerHandle, DOUBLE_CANCEL);
+    }
 
 //    LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
 //    osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 10);
@@ -603,6 +611,12 @@ void handle_btn_hot_chem_command (UART_HandleTypeDef *huart)
 void handle_btn_hot_abc_command (UART_HandleTypeDef *huart)
 {
   send_btn_notify(BTN_REGULAR);
+}
+
+void motorola_double_cancel_timeout (void)
+{
+  is_double_cancel = false;
+  LOG_DEBUG("DC lcd time's up");
 }
 
 static void send_btn_notify (KeyCode_t btn)

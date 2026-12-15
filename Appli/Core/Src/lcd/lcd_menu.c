@@ -42,7 +42,7 @@ static bool is_dtmf = false;
 static bool is_tests_motorola_run = false;
 static bool is_tests_dtmf_run = false;
 static bool is_tests_manual_run = false;
-static bool is_double_cancel = false;
+volatile static bool is_double_cancel = false;
 
 #define MAX_MENU_POOL 40
 
@@ -2609,7 +2609,7 @@ void lcd_volume_indicator (volume_indicator h)
 void lcd_double_cancel_timeout (void)
 {
   is_double_cancel = false;
-  LOG_DEBUG("Double_Cancel time's up");
+  LOG_DEBUG("DC lcd time's up");
 }
 
 void lcd_register_arming(bool (*fn)(void))
