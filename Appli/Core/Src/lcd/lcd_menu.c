@@ -839,8 +839,13 @@ void RunBatteriesTest(bool prev_menu)
   bool pow_det, under_vo, over_vo;
 
   do {
-    osDelay(5000);
-    if (test_should_abort(batteriesTestMenu)) break;
+    bool aborted = false;
+
+    for (uint16_t n = 0; n < 5000; n+=10) {
+      osDelay(10);
+      if (test_should_abort(batteriesTestMenu)) { aborted = true; break; }
+    }
+    if (aborted) break;
 
     pow_det = IS_POW_DET;
     send_batt_lcd_event(SYSTEM_MAINS, pow_det);
@@ -849,8 +854,11 @@ void RunBatteriesTest(bool prev_menu)
     system_status.ac_voltage = pow_det;
     LOG_INFO("POW_DET %d", pow_det);
 
-    osDelay(5000);
-    if (test_should_abort(batteriesTestMenu)) break;
+    for (uint16_t n = 0; n < 5000; n+=10) {
+      osDelay(10);
+      if (test_should_abort(batteriesTestMenu)) { aborted = true; break; }
+    }
+    if (aborted) break;
 
     under_vo = IS_UNDER_VO;
     send_batt_lcd_event(SYSTEM_UNDER_VO, under_vo);
@@ -859,8 +867,11 @@ void RunBatteriesTest(bool prev_menu)
     system_status.battery_voltage = under_vo;
     LOG_INFO("UNDER_VO %d", under_vo);
 
-    osDelay(5000);
-    if (test_should_abort(batteriesTestMenu)) break;
+    for (uint16_t n = 0; n < 5000; n+=10) {
+      osDelay(10);
+      if (test_should_abort(batteriesTestMenu)) { aborted = true; break; }
+    }
+    if (aborted) break;
 
     over_vo = IS_OVER_VO;
     send_batt_lcd_event(SYSTEM_OVER_VO, over_vo);
@@ -1828,12 +1839,13 @@ bool hot_key_handle_button (KeyEvent_t event)
   switch (event.button)
   {
     case BTN_TEST:
-      if (currentMenu == testMenu)
+      if (is_tests_manual_run)
 	return true;
       check_playing_and_stop();
-      currentMenu = testMenu;
-      clear_position(currentMenu);
-      draw_menuScreen(true);
+      currentMenu = rootMenu;
+//      clear_position(currentMenu);
+//      draw_menuScreen(true);
+      RunSilentTest_lcd();
       return true;
 
     case BTN_ANNOUNCEMENT:
