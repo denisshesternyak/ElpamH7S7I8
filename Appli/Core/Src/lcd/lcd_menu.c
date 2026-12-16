@@ -936,8 +936,8 @@ void RunAmplifiresTest(bool prev_menu)
     amp_adc = amp_adc_accum/count;
     cur_adc = cur_adc_accum/count;
 
-    uint16_t val_mv = amp_adc * amp_param / 4096;
-    bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 50);
+    uint16_t val_mv = amp_adc * 179 / 4096;
+    bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 40);
 
     StatusTest_t status = res ? STATUS_OK : STATUS_BAD_M;
     if (!res) FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_BAD);

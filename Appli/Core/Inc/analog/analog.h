@@ -16,7 +16,7 @@
 #define ADC_TASK_12V 		12000U
 #define ADC_TASK_24V 		24000U
 #define ADC_TASK_CUR 		3000U
-#define ADC_TASK_AMP 		150U
+#define ADC_TASK_AMP 		120U
 #define ADC_TASK_DRV 		3000U
 
 #define ADC_AMP_PARAM 		232U
