@@ -2,6 +2,7 @@
 #include "lcd_types.h"
 #include "math.h"
 #include "FreeRTOS.h"
+#include "task.h"
 #include "cmsis_os2.h"
 #include "queue.h"
 #include "string.h"
@@ -31,21 +32,12 @@ static int16_t dma_buffer_rx[DTMF_BUFFER_RX_SIZE] __attribute__((section(".extra
 
 static uint16_t dtmf_buffer_tx[DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
 static Audio_Player_t dtmf_tone;
-static volatile SinTask_t dtmf_pending_task = SINUS_NONE;
 static volatile enum { DTMF_ACTIVE, DTMF_DRAINING, DTMF_DRAINED } dtmf_tx_state;
 static unsigned dtmf_silent_halves;
-#if DTMF_TX_DEBUG
-static struct
-{
-  volatile uint32_t half, full, last_ms, max_gap_ms, flags;
-  uint32_t start_ms, next_log_ms;
-} dtmf_diag;
-#else
 static int16_t dtmf_blocks[2][DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
 static volatile uint8_t dtmf_in_use[2];
 static unsigned dtmf_block;
 static bool dtmf_copying;
-#endif
 
 _Static_assert(DTMF_BUFFER_RX_SIZE % 4 == 0, "Each DMA half must contain complete stereo frames");
 
@@ -234,13 +226,11 @@ void audio_process (AudioNotify_t *audio_notify)
 static void audio_event (AudioNotify_t *audio_notify)
 {
   if (audio_notify->priority < player.priority)
-  {
-#if DTMF_TX_DEBUG
-    if (audio_notify->sample.type == AUDIO_DTMF)
-      LOG_WARN("DTMF TX ignored priority=%u current=%u", audio_notify->priority, player.priority);
-#endif
     return;
-  }
+  /* A late hangup must not change the type of an unrelated playback. */
+  if (audio_notify->sample.type == AUDIO_DTMF && audio_notify->event != AUDIO_START &&
+      player.type != AUDIO_DTMF)
+    return;
   player.priority = audio_notify->priority;
   if(audio_notify->sample.type != AUDIO_CURRENT_TYPE)
     player.type = audio_notify->sample.type;
@@ -811,40 +801,6 @@ static void audio_prepare_stop_motorola (void)
 }
 
 // DTMF
-#if DTMF_TX_DEBUG
-static void dtmf_log_tx (void)
-{
-  LOG_INFO("DTMF TX ms=%lu HT=%lu TC=%lu gapMax=%lu ms remaining=%lu/%lu",
-           (unsigned long)(HAL_GetTick() - dtmf_diag.start_ms),
-           (unsigned long)dtmf_diag.half, (unsigned long)dtmf_diag.full,
-           (unsigned long)dtmf_diag.max_gap_ms,
-           (unsigned long)__HAL_DMA_GET_COUNTER(hi2s6.hdmatx),
-           (unsigned long)__HAL_DMA_GET_COUNTER(hi2s6.hdmarx));
-  uint32_t flags = dtmf_diag.flags | SPI6->SR;
-  LOG_INFO("DTMF TX state=%u I2Serr=%lx DMAerr TX=%lx RX=%lx SR=%lx UDR=%u OVR=%u",
-           hi2s6.State, (unsigned long)hi2s6.ErrorCode,
-           (unsigned long)hi2s6.hdmatx->ErrorCode, (unsigned long)hi2s6.hdmarx->ErrorCode,
-           (unsigned long)flags, !!(flags & SPI_SR_UDR), !!(flags & SPI_SR_OVR));
-}
-#endif
-
-/* Poll from AudioTask even if no DMA interrupt arrives. */
-uint32_t audio_queue_timeout (void)
-{
-#if DTMF_TX_DEBUG
-  if (player.is_recording)
-  {
-    uint32_t elapsed = HAL_GetTick() - dtmf_diag.start_ms;
-    if (elapsed >= dtmf_diag.next_log_ms)
-    {
-      dtmf_log_tx();
-      dtmf_diag.next_log_ms = elapsed + (elapsed < 1100 ? 250 : 5000);
-    }
-    return 1U + (dtmf_diag.next_log_ms - elapsed) * osKernelGetTickFreq() / 1000U;
-  }
-#endif
-  return osWaitForever;
-}
 
 static void dtmf_fill_tx_half (unsigned offset)
 {
@@ -878,41 +834,24 @@ static void dtmf_set_signal (SinTask_t task)
 
 static void audio_start_dtmf (SinTask_t task)
 {
-  dtmf_tx_state = DTMF_ACTIVE;
   if (player.is_recording)
   {
-    /* Let the DMA callback switch generators at the next half boundary. */
-    dtmf_pending_task = task;
+    /* Protect generator state from the RX DMA IRQ. Each released TX half
+       gets the new signal in playback order, without touching live samples. */
+    taskENTER_CRITICAL();
+    dtmf_tx_state = DTMF_ACTIVE;
+    dtmf_set_signal(task);
+    taskEXIT_CRITICAL();
     return;
   }
 
-#if !DTMF_TX_DEBUG
+  dtmf_tx_state = DTMF_ACTIVE;
   audio_cmd_IN3R_enable();
   dtmf_copying = false;
-#endif
   audio_cmd_playback_enable();
   osDelay(1);
   audio_cmd_I2S_to_DAC();
-  dtmf_pending_task = SINUS_NONE;
   dtmf_set_signal(task);
-#if DTMF_TX_DEBUG
-  audio_cmd_log_output();
-  int32_t peak = 0;
-  for (unsigned i = 0; i < DTMF_BUFFER_RX_SIZE; ++i)
-  {
-    int32_t sample = (int16_t)dtmf_buffer_tx[i];
-    if (sample < 0) sample = -sample;
-    if (sample > peak) peak = sample;
-  }
-  LOG_INFO("DTMF TX FULLDUPLEX task=%u frames/half=%u peak=%ld LO requested AMP=%u DRV=%u",
-           task, DTMF_BUFFER_RX_SIZE / 4, (long)peak,
-           HAL_GPIO_ReadPin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin),
-           HAL_GPIO_ReadPin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin));
-  memset(&dtmf_diag, 0, sizeof(dtmf_diag));
-  dtmf_diag.next_log_ms = 50;
-  dtmf_diag.start_ms = HAL_GetTick();
-  dtmf_diag.last_ms = dtmf_diag.start_ms;
-#endif
   player.is_recording = true;
   audio_play_dtmf();
 }
@@ -930,16 +869,9 @@ static void audio_play_dtmf (void)
   if (init == HAL_OK)
     dma = HAL_I2SEx_TransmitReceive_DMA(CODEC_I2S_HANDLER, dtmf_buffer_tx,
                                        (uint16_t *)dma_buffer_rx, DTMF_BUFFER_RX_SIZE);
-#if DTMF_TX_DEBUG
-  LOG_INFO("DTMF TX init=%d DMA=%d CR1=%lx CFG1=%lx", init, dma,
-           (unsigned long)SPI6->CR1, (unsigned long)SPI6->CFG1);
-#endif
   if (init != HAL_OK || dma != HAL_OK)
   {
     LOG_ERROR("DTMF start failed init=%d DMA=%d I2Serr=%lx", init, dma, (unsigned long)hi2s6.ErrorCode);
-#if DTMF_TX_DEBUG
-    dtmf_log_tx();
-#endif
     audio_stop_dtmf();
     DTMFMessage_t msg = { .event = DTMF_STOP };
     osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
@@ -957,23 +889,12 @@ static void audio_stop_dtmf (void)
   HAL_I2S_Init(CODEC_I2S_HANDLER);
 
   audio_cmd_playback_disable();
-#if !DTMF_TX_DEBUG
   audio_cmd_IN3R_disable();
-#endif
 //  LOG_INFO("Stop record DTMF");
 }
 
 static void audio_prepare_stop_dtmf (void)
 {
-#if DTMF_TX_DEBUG
-  /* A stalled DMA cannot send AUDIO_DTMF_DRAINED. */
-  if (player.is_recording && HAL_GetTick() - dtmf_diag.last_ms > 100U)
-  {
-    LOG_ERROR("DTMF TX stalled, stopping DMA");
-    dtmf_log_tx();
-    audio_stop_dtmf();
-  }
-#endif
   /* The DTMF session expired. Drain the last two TX halves before stopping. */
   if (player.is_recording)
     dtmf_tx_state = DTMF_DRAINING;
@@ -1203,31 +1124,14 @@ void HAL_I2S_TxCpltCallback (I2S_HandleTypeDef *hi2s)
 /* Keep the detector's full stereo window stable while DMA wraps around. */
 static void dtmf_process_half (unsigned offset)
 {
-#if DTMF_TX_DEBUG
-  uint32_t now = HAL_GetTick();
-  uint32_t gap = now - dtmf_diag.last_ms;
-  if ((dtmf_diag.half || dtmf_diag.full) && gap > dtmf_diag.max_gap_ms)
-    dtmf_diag.max_gap_ms = gap;
-  dtmf_diag.last_ms = now;
-  if (offset == 0) dtmf_diag.half++;
-  else dtmf_diag.full++;
-  dtmf_diag.flags |= SPI6->SR & (SPI_SR_UDR | SPI_SR_OVR);
-#else
   /* Drop a whole window if the decoder still owns both blocks. */
   if (offset == 0)
     dtmf_copying = !dtmf_in_use[dtmf_block];
 
   if (dtmf_copying)
     memcpy(&dtmf_blocks[dtmf_block][offset], &dma_buffer_rx[offset], sizeof(dma_buffer_rx) / 2);
-#endif
-  SinTask_t task = dtmf_pending_task;
-  if (task != SINUS_NONE)
-  {
-    dtmf_pending_task = SINUS_NONE;
-    dtmf_set_signal(task);
-  }
-  dtmf_fill_tx_half(offset);
 
+  dtmf_fill_tx_half(offset);
 
   if (dtmf_tx_state != DTMF_ACTIVE)
   {
@@ -1240,7 +1144,6 @@ static void dtmf_process_half (unsigned offset)
     return;
   }
 
-#if !DTMF_TX_DEBUG
   if (offset != 0 && dtmf_copying)
   {
     DTMFMessage_t msg = { .event = DTMF_CHECK, .data = dtmf_blocks[dtmf_block],
@@ -1251,7 +1154,6 @@ static void dtmf_process_half (unsigned offset)
     else
       *msg.in_use = 0;
   }
-#endif
 }
 
 void HAL_I2SEx_TxRxHalfCpltCallback (I2S_HandleTypeDef *hi2s)

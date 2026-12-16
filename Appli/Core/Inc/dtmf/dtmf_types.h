@@ -3,11 +3,6 @@
 
 #include <stdint.h>
 
-/* Keep both DMA streams running, discard RX and test the codec line outputs. */
-#ifndef DTMF_TX_DEBUG
-#define DTMF_TX_DEBUG 0
-#endif
-
 #define DTMF_BUFFER_RX_SIZE  			1200
 #define DTMF_HALF_BUFFER_RX_SIZE  		(DTMF_BUFFER_RX_SIZE >> 1)
 #define DTMF_COUNT_NUM  			8
@@ -18,12 +13,21 @@ typedef enum
   DTMF_IDLE,
   DTMF_START,
   DTMF_CHECK,
-  DTMF_STOP
+  DTMF_STOP,
+  DTMF_HANGUP
 } DTMFEvent_t;
+
+typedef enum
+{
+  DTMF_LINE_NONE,
+  DTMF_LINE_LOCAL,
+  DTMF_LINE_RING
+} DTMFLine_t;
 
 typedef struct
 {
   DTMFEvent_t event;
+  DTMFLine_t line;
   int16_t *data;
   volatile uint8_t *in_use;
 } DTMFMessage_t;

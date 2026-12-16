@@ -42,15 +42,16 @@ static uint8_t passwordIndex = 0;
 static const char correctPassword[] = DTMF_PASSWORD;
 static bool release_btn = false;
 static bool is_dtmf_running = false;
+static DTMFLine_t active_line = DTMF_LINE_NONE;
 
 static void dtmf_clear_pass ();
 static int64_t goertzel (const int16_t *sample, int32_t coeff);
 static void post_test (void);
 static void digit_handler (char digit);
 
-static void dtmf_start (void);
+static void dtmf_start (DTMFLine_t line);
 static void dtmf_check (DTMFMessage_t *msg);
-static void dtmf_stop (void);
+static void dtmf_stop (bool hangup);
 static void notify_audio (AudioEvent_t event, AudioType_t type);
 static void notify_arming (bool arming);
 static void notify_audio_start_task_medium (AudioType_t type, SinTask_t task);
@@ -142,23 +143,31 @@ void dtmf_process (DTMFMessage_t *msg)
     case DTMF_IDLE:
       break;
     case DTMF_START:
-      dtmf_start();
+      dtmf_start(msg->line);
+      break;
+    case DTMF_HANGUP:
+      if (msg->line != DTMF_LINE_NONE && msg->line == active_line)
+        dtmf_stop(true);
       break;
     case DTMF_CHECK:
       dtmf_check(msg);
       break;
     case DTMF_STOP:
-      dtmf_stop();
+      dtmf_stop(false);
       break;
     default:
       break;
   }
 }
 
-static void dtmf_start (void)
+static void dtmf_start (DTMFLine_t line)
 {
-  if(is_dtmf_running) return;
+  if (is_dtmf_running || line == DTMF_LINE_NONE) return;
 
+  active_line = line;
+  if (line == DTMF_LINE_RING)
+    HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_SET);
+  release_btn = true;
   LOG_DEBUG("DTMF Start");
   is_dtmf_running = true;
   osTimerStart(RecordingTimerHandle, RECORDING_TIME);
@@ -167,11 +176,7 @@ static void dtmf_start (void)
   osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
 
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
-#if DTMF_TX_DEBUG
-  notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_1S);
-#else
   notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
-#endif
 }
 
 static void dtmf_check (DTMFMessage_t *msg)
@@ -209,14 +214,24 @@ static void dtmf_check (DTMFMessage_t *msg)
   post_test();
 }
 
-static void dtmf_stop (void)
+static void dtmf_stop (bool hangup)
 {
-  if(!is_dtmf_running) return;
+  if (!is_dtmf_running && !hangup) return;
+  if (active_line == DTMF_LINE_RING)
+    HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_RESET);
+  /* A hangup can still interrupt a tone draining after the session timeout. */
+  if (hangup)
+    active_line = DTMF_LINE_NONE;
+  if (is_dtmf_running)
+  {
+    LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
+    osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
+  }
   LOG_DEBUG("DTMF Stop");
   is_dtmf_running = false;
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
-  notify_audio(AUDIO_PREPARE_STOP, AUDIO_DTMF);
+  notify_audio(hangup ? AUDIO_STOP : AUDIO_PREPARE_STOP, AUDIO_DTMF);
 }
 
 static void dtmf_clear_pass ()
@@ -300,8 +315,8 @@ static void post_test (void)
 
   char digit = row_col[row][col];
 //    LOG_DEBUG("digit: %c (power: %u / %u)\n", digit, max_row, max_col);
-  LOG_DEBUG("digit: %c", digit);
-//  digit_handler(digit);
+//  LOG_DEBUG("digit: %c", digit);
+  digit_handler(digit);
 }
 
 static void digit_handler (char digit)

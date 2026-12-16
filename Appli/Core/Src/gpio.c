@@ -34,12 +34,8 @@
 /*----------------------------------------------------------------------------*/
 /* USER CODE BEGIN 1 */
 #define DEBOUNCE_SD_TIME_MS    50
-//#define DEBOUNCE_LOCAL_TIME_MS    10
-//#define DEBOUNCE_RING_TIME_MS    10
 
 static uint32_t last_sd_event_time = 0;
-//static uint32_t last_local_event_time = 0;
-//static uint32_t last_ring_event_time = 0;
 
 /* USER CODE END 1 */
 
@@ -174,7 +170,7 @@ void MX_GPIO_Init(void)
 
   /*Configure GPIO pin : LOCAL_OH_Pin */
   GPIO_InitStruct.Pin = LOCAL_OH_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(LOCAL_OH_GPIO_Port, &GPIO_InitStruct);
 
@@ -233,7 +229,7 @@ void MX_GPIO_Init(void)
 
   /*Configure GPIO pin : RING_Pin */
   GPIO_InitStruct.Pin = RING_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(RING_GPIO_Port, &GPIO_InitStruct);
 
@@ -277,29 +273,17 @@ void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
       }
       break;
     case LOCAL_OH_Pin:
-//      if ((now - last_local_event_time) > DEBOUNCE_LOCAL_TIME_MS)
-      {
-//	last_local_event_time = now;
-//	osEventFlagsSet(DTMFEventHandle, LOCAL_EVENT);
-//	printf("EXT_LOCAL\r\n");
-
-	DTMFMessage_t msg = {.event = DTMF_START, .data = NULL};
-	osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
-      }
-      break;
     case RING_Pin:
-//      if ((now - last_ring_event_time) > DEBOUNCE_RING_TIME_MS)
-      {
-//	last_ring_event_time = now;
-//	osEventFlagsSet(DTMFEventHandle, RING_EVENT);
-//	printf("EXT_RING\r\n");
-
-	HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_SET);
-
-	DTMFMessage_t msg = {.event = DTMF_START, .data = NULL};
-	osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
-      }
+    {
+      GPIO_TypeDef *port = GPIO_Pin == LOCAL_OH_Pin ? LOCAL_OH_GPIO_Port : RING_GPIO_Port;
+      DTMFMessage_t msg = {
+        .line = GPIO_Pin == LOCAL_OH_Pin ? DTMF_LINE_LOCAL : DTMF_LINE_RING,
+        .event = HAL_GPIO_ReadPin(port, GPIO_Pin) == GPIO_PIN_RESET ? DTMF_START : DTMF_HANGUP
+      };
+      if (xDTMFQueueHandle != NULL)
+        osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
       break;
+    }
   }
 
   return;

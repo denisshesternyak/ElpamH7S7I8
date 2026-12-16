@@ -595,7 +595,7 @@ void StartAudioTask(void *argument)
   /* Infinite loop */
   for (;;)
   {
-    if (osMessageQueueGet(xAudioQueueHandle, &audio_notify, NULL, audio_queue_timeout()) == osOK)
+    if (osMessageQueueGet(xAudioQueueHandle, &audio_notify, NULL, osWaitForever) == osOK)
     {
       audio_process(&audio_notify);
     }
@@ -897,7 +897,6 @@ void RecordingCallback(void *argument)
   /* USER CODE BEGIN RecordingCallback */
   LOG_DEBUG("DTMF listening time's up");
   audio_recording_timeout();
-  change_screen(MENU_TYPE_PREVIOUS);
   /* USER CODE END RecordingCallback */
 }
 
