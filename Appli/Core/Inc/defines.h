@@ -24,7 +24,7 @@
 #define DTMF_PASSWORD 	        "123"
 
 #define VER_MAJOR  		1
-#define VER_MINOR  		25
+#define VER_MINOR  		26
 
 #define LCD_USART_TEXT_Y        300
 #define LCD_USART_TEXT_X        5
@@ -61,7 +61,7 @@
 #define DOUBLE_CANCEL		2650
 #define VOLUME_TIMER		10
 #define VOLUME_FADE_STEP	7
-#define VOLUME_TEST		10
+#define VOLUME_TEST		20
 
 #define TIME_BETWEEN_SILENT_TEST 1666
 #define TIME_BETWEEN_AMP_TEST  10000
