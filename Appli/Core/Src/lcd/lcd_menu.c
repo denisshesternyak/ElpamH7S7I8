@@ -904,60 +904,64 @@ void RunAmplifiresTest(bool prev_menu)
 
   LOG_INFO("Start amplifiers test");
 
-    lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_TEST);
+  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_TEST);
+  HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_RESET);
+  osDelay(50);
+  HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_SET);
+  osDelay(50);
 
-    HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_RESET);
-    osDelay(50);
-    HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_SET);
-    osDelay(50);
+  lcd_notify_start_task_low(AUDIO_TEST, SINUS_420HZ_120S,
+                            get_sinus_menu_items_str((uint8_t)SINUS_420HZ_120S, LANG_EN));
+  osDelay(100);
+  FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
 
-    lcd_notify_start_task_low(AUDIO_TEST, SINUS_420HZ_120S, get_sinus_menu_items_str((uint8_t)SINUS_420HZ_120S, LANG_EN));
-    osDelay(50);
+  for (uint8_t i = 0; i < AMP_COUNT; i++) {
+    if (test_should_abort(apmplifiresTestMunu)) break;
 
-    FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
+    tester_amp_turn_on(i);
+    osDelay(425);
+    uint16_t amp_adc = 0;
+    uint16_t cur_adc = 0;
+    uint32_t amp_adc_accum = 0;
+    uint32_t cur_adc_accum = 0;
+    const uint16_t count = 1000;
 
-    for(uint8_t i = 0; i < AMP_COUNT; i++)
-    {
-      tester_amp_turn_on(i);
-      osDelay(1425);
+    for (uint16_t j = 0; j<count; j++) {
+      amp_adc_accum += get_adc_value(ADC_AMPLIFIER_MEAS);
+      cur_adc_accum += get_adc_value(ADC_CURRENT_MEAS);
 
-      uint16_t val_adc = get_adc_value(ADC_AMPLIFIER_MEAS);
-      uint16_t val_mv = getRDataD(ADC_AMP_DIV, val_adc);
-      bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 20);
-      StatusTest_t status;
-      const char *status_msg = "";
-
-      if(res)
-      {
-        status = STATUS_OK;
-        status_msg = StatusToString(STATUS_OK);
-      } else {
-        status = STATUS_BAD_M;
-        status_msg = StatusToString(STATUS_BAD_M);
-        FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_BAD);
-      }
-      Report_SetStatus(REPORT_LIST_AMP_DRV_1+i, res);
-
-      LOG_INFO("Amp %d: ADC %d, %dmV, res %s", i+1, val_adc, val_mv, status_msg);
-
-      val_adc = get_adc_value(ADC_CURRENT_MEAS);
-      val_mv = getRDataD(ADC_CUR_DIV, val_adc);
-      LOG_INFO("Cur %d: ADC %d, %dmV", i+1, val_adc, val_mv);
-
-      tester_amp_turn_off(i);
-      TestAmplDisplay_DrawOne(i, status);
-      system_status.amplifier_driver[i] = res;
-
-      osDelay(50);
+      osDelay(1);
     }
 
-    lcd_audio_notify(AUDIO_STOP, AUDIO_TEST);
+    amp_adc = amp_adc_accum/count;
+    cur_adc = cur_adc_accum/count;
+
+    uint16_t val_mv = amp_adc * amp_param / 4096;
+    bool res = cmp_with_delta(ADC_TASK_AMP, val_mv, 50);
+
+    StatusTest_t status = res ? STATUS_OK : STATUS_BAD_M;
+    if (!res) FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_BAD);
+    Report_SetStatus(REPORT_LIST_AMP_DRV_1 + i, res);
+
+    LOG_INFO("Amp %d: ADC %d, %dmV %s", i + 1, amp_adc, val_mv, StatusToString(status));
+    LOG_INFO("Cur %d: ADC %d", i + 1, cur_adc);
+
+    tester_amp_turn_off(i);
+    system_status.amplifier_driver[i] = res;
+
+    if (!is_motorola) {
+      LCDTaskEvent_t lcd_msg = { .event = LCD_EVENT_AMP,
+                                 .testMsg = { .status = status, .ind = i } };
+      xQueueSend(xLCDQueueHandle, &lcd_msg, portMAX_DELAY);
+    }
     osDelay(50);
+  }
 
-    HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_RESET);
-    lcd_notify_volume(AUDIO_VOLUME_PREV_TASK, 0);
-
-    LOG_INFO("Stop amplifiers test");
+  lcd_audio_notify(AUDIO_STOP, AUDIO_TEST);
+  osDelay(50);
+  HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_RESET);
+  lcd_notify_volume(AUDIO_VOLUME_PREV_TASK, 0);
+  LOG_INFO("Stop amplifiers test");
 
   test_cleanup_and_check_abort(apmplifiresTestMunu, prev_menu);
 }
@@ -968,74 +972,94 @@ void RunDriversTest(bool prev_menu)
   if (test_should_abort(driversTestMenu)) return;
 
   LOG_INFO("Start drivers test");
-    system_status_set_mode(SYSTEM_MODE_QUIET_TEST);
+  system_status_set_mode(SYSTEM_MODE_QUIET_TEST);
 
-  //  lcd_notify_volume(AUDIO_VOLUME_CURRENT, VOLUME_75mV);
+  HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_RESET);
+  osDelay(50);
+  HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_SET);
+  osDelay(50);
+  FaultsDisplay_SetStatus(STATUS_LIST_DRV, STATUS_LIST_BAD);
 
-    HAL_GPIO_WritePin(AMP_ON_ACT_GPIO_Port, AMP_ON_ACT_Pin, GPIO_PIN_RESET);
+  lcd_notify_start_task_low(AUDIO_QUIET, SINUS_420HZ_120S, NULL);
+  osDelay(100);
+
+  for (uint8_t i = 0; i < DRV_COUNT; i++) {
+    if (test_should_abort(driversTestMenu)) break;
+
+    tester_amp_turn_on(i);
     osDelay(50);
-    HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_SET);
-    osDelay(50);
+    OSC_ON;
+    osDelay(325);
 
-    FaultsDisplay_SetStatus(STATUS_LIST_DRV, STATUS_LIST_OK);
+    uint16_t drv_adc = 0;
+    uint16_t cur_adc = 0;
+    uint32_t drv_adc_accum = 0;
+    uint32_t cur_adc_accum = 0;
+    const uint16_t count = 1000;
 
-    lcd_notify_start_task_low(AUDIO_QUIET, SINUS_420HZ_120S, NULL);
-    osDelay(50);
+    for (uint16_t j = 0; j<count; j++) {
+      drv_adc_accum += get_adc_value(ADC_DRIVER_MEAS);
+      cur_adc_accum += get_adc_value(ADC_CURRENT_MEAS);
 
-    for(uint8_t i = 0; i < DRV_COUNT; i++)
-    {
-      tester_amp_turn_on(i);
-      osDelay(50);
-
-      OSC_ON;
-      osDelay(1345);
-
-      uint16_t val_adc = get_adc_value(ADC_DRIVER_MEAS);
-      uint16_t drv_mv = getRDataD(ADC_DRV_DIV, val_adc);
-      bool res = cmp_with_delta(ADC_TASK_DRV, drv_mv, 100);
-      StatusTest_t status;
-      const char *status_msg = "";
-
-      if(res)
-      {
-        status = STATUS_OK;
-        status_msg = StatusToString(STATUS_OK);
-      } else {
-        status = STATUS_BAD_1;
-        status_msg = StatusToString(STATUS_BAD_1);
-        FaultsDisplay_SetStatus(STATUS_LIST_DRV, STATUS_LIST_BAD);
-      }
-      Report_SetStatus(REPORT_LIST_AMP_DRV_1+i, res);
-
-      LOG_INFO("Drv %d: ADC %d, %dmV, res %s", i+1, val_adc, drv_mv, status_msg);
-
-      val_adc = get_adc_value(ADC_AMPLIFIER_MEAS);
-      uint16_t val_mv = getRDataD(ADC_AMP_DIV, val_adc);
-      LOG_INFO("Amp %d: ADC %d, %dmV", i+1, val_adc, val_mv);
-
-      val_adc = get_adc_value(ADC_CURRENT_MEAS);
-      val_mv = getRDataD(ADC_CUR_DIV, val_adc);
-      LOG_INFO("Cur %d: ADC %d, %dmV", i+1, val_adc, val_mv);
-
-      LOG_INFO("Ohm %d: ", drv_mv / val_mv);
-
-      OSC_OFF;
-      osDelay(50);
-
-      tester_amp_turn_off(i);
-
-      TestDrvDisplay_DrawOne(i, status);
-      system_status.amplifier_driver[i] = res;
-      osDelay(50);
+      osDelay(1);
     }
 
-    lcd_audio_notify(AUDIO_STOP, AUDIO_QUIET);
+    drv_adc = drv_adc_accum/count;
+    cur_adc = cur_adc_accum/count;
+
+    LOG_INFO("Drv %d: ADC %d", i + 1, drv_adc);
+    LOG_INFO("Cur %d: ADC %d", i + 1, cur_adc);
+
+    bool res = false;
+    StatusTest_t status = STATUS_BAD_M;
+
+    if (cur_adc == 0) {
+      LOG_INFO("Name: %s, Ohm: N/A (Cur=0)", get_name_drivers());
+    } else {
+      uint32_t ohm_milli = ((uint32_t)drv_adc * 1000) / cur_adc;
+      uint16_t min = 0, max = 0;
+
+      if (ohm_milli <= get_min_ohm()) {
+        status = STATUS_BAD_M;
+        max = get_min_ohm();
+      } else if (ohm_milli <= get_mid_ohm()) {
+        status = STATUS_OK;
+        min = get_min_ohm();
+        max = get_mid_ohm();
+        res = true;
+        FaultsDisplay_SetStatus(STATUS_LIST_DRV, STATUS_LIST_OK);
+      } else if (ohm_milli <= get_max_ohm()) {
+        status = STATUS_BAD_P;
+        min = get_mid_ohm();
+        max = get_max_ohm();
+      } else {
+        status = STATUS_BAD_1;
+        min = get_max_ohm();
+        max = 65535;
+      }
+
+      Report_SetStatus(REPORT_LIST_AMP_DRV_1 + i, res);
+      LOG_INFO("'%s' %u<%lu<%u(mOhm) %s", get_name_drivers(),
+               min, (unsigned long)ohm_milli, max, StatusToString(status));
+    }
+
+    OSC_OFF;
     osDelay(50);
+    tester_amp_turn_off(i);
+    system_status.amplifier_driver[i] = res;
 
-    HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_RESET);
-  //  lcd_notify_volume(AUDIO_VOLUME_PREV_TASK, 0);
+    if (!is_motorola) {
+      LCDTaskEvent_t lcd_msg = { .event = LCD_EVENT_DRV,
+                                 .testMsg = { .status = status, .ind = i } };
+      xQueueSend(xLCDQueueHandle, &lcd_msg, portMAX_DELAY);
+    }
+    osDelay(50);
+  }
 
-    LOG_INFO("Stop drivers test");
+  lcd_audio_notify(AUDIO_STOP, AUDIO_QUIET);
+  osDelay(50);
+  HAL_GPIO_WritePin(DRV_ON_ACT_GPIO_Port, DRV_ON_ACT_Pin, GPIO_PIN_RESET);
+  LOG_INFO("Stop drivers test");
 
   test_cleanup_and_check_abort(driversTestMenu, prev_menu);
 }
