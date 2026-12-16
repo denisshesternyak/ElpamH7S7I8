@@ -95,7 +95,10 @@ void dtmf_init (void)
 
   osDelay(2000);
 
-  DTMFMessage_t msg = { .event = DTMF_START, .data = NULL };
+  DTMFMessage_t msg = {
+    .line = DTMF_LINE_LOCAL,
+    .event = DTMF_START
+  };
   osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
 
 //  LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_DTMF };
@@ -176,6 +179,8 @@ static void dtmf_start (DTMFLine_t line)
   osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
 
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
+  notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
+  osDelay(1000);
   notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
 }
 

@@ -178,6 +178,10 @@ void handle_disarm (UART_HandleTypeDef *huart)
 {
   system_status_set_mode(SYSTEM_MODE_CANCEL_IMMEDIATE);
 //  notify_audio(AUDIO_STOP, AUDIO_MOTOROLA);
+  if(audio_get_playing()) {
+    notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_CURRENT_TYPE);
+    osDelay(300);
+  }
   notify_arming(false);
   LOG_INFO("Motorola '*DISARM'");
 

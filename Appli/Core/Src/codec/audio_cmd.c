@@ -349,7 +349,7 @@ void audio_cmd_IN3R_enable (void)
 
 void audio_cmd_IN3R_disable (void)
 {
-  audio_cmd_write_cmd(AIC32X4_PSEL, 0x00);			// Page 0
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);			// Page 1
 
   audio_cmd_write_cmd(AIC32X4_ADCSETUP, 0x00); 	  // Right ADC powered down
   audio_cmd_write_cmd(AIC32X4_ADCMUTE, 0x88);     // Mute both ADCs, gain 0 dB
