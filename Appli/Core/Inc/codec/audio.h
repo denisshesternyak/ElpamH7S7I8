@@ -7,6 +7,7 @@
 #include "stm32h7rsxx_hal.h"
 
 void audio_init (void);
+uint32_t audio_queue_timeout (void);
 void audio_process (AudioNotify_t *audio_notify);
 void audio_set_volume (uint8_t level);
 void audio_set_volume_playback (uint8_t level);

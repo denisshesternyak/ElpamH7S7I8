@@ -29,19 +29,36 @@ static void audio_cmd_write_cmd (uint8_t reg, uint8_t value)
   CS_HIGH();
 }
 
-//static uint8_t audio_cmd_read_cmd (uint8_t reg)
-//{
-//  uint8_t data_rx[2];
-//  uint8_t data_tx[2];
-//  data_tx[0] = reg << 1 | 0x01;
-//  data_tx[1] = 0xFF;
-//
-//  CS_LOW();
-//  HAL_SPI_TransmitReceive(CODEC_SPI_HANDLER, data_tx, data_rx, 2, 100);
-//  CS_HIGH();
-//
-//  return data_rx[1];
-//}
+static int audio_cmd_read_cmd (uint8_t reg)
+{
+  uint8_t rx[2];
+  uint8_t tx[2] = { (uint8_t)((reg << 1) | 1U), 0xFF };
+  CS_LOW();
+  HAL_StatusTypeDef status = HAL_SPI_TransmitReceive(CODEC_SPI_HANDLER, tx, rx, 2, 10);
+  CS_HIGH();
+  return status == HAL_OK ? rx[1] : -1;
+}
+
+void audio_cmd_log_output (void)
+{
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0);
+  int dac = audio_cmd_read_cmd(AIC32X4_DACSETUP);
+  int mute = audio_cmd_read_cmd(AIC32X4_DACMUTE);
+  int left = audio_cmd_read_cmd(AIC32X4_LDACVOL);
+  int right = audio_cmd_read_cmd(AIC32X4_RDACVOL);
+  audio_cmd_write_cmd(AIC32X4_PSEL, 1);
+  int power = audio_cmd_read_cmd(AIC32X4_OUTPWRCTL);
+  int route_l = audio_cmd_read_cmd(AIC32X4_LOLROUTE);
+  int route_r = audio_cmd_read_cmd(AIC32X4_LORROUTE);
+  int gain_l = audio_cmd_read_cmd(AIC32X4_LOLGAIN);
+  int gain_r = audio_cmd_read_cmd(AIC32X4_LORGAIN);
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0);
+  if ((dac | mute | left | right | power | route_l | route_r | gain_l | gain_r) < 0)
+    LOG_ERROR("DTMF TX codec SPI read failed");
+  else
+    LOG_INFO("DTMF TX codec DAC=%02X mute=%02X vol=%02X/%02X power=%02X route=%02X/%02X gain=%02X/%02X",
+             dac, mute, left, right, power, route_l, route_r, gain_l, gain_r);
+}
 
 void audio_cmd_reset (void)
 {

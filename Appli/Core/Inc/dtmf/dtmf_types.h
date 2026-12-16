@@ -3,6 +3,11 @@
 
 #include <stdint.h>
 
+/* Keep both DMA streams running, discard RX and test the codec line outputs. */
+#ifndef DTMF_TX_DEBUG
+#define DTMF_TX_DEBUG 0
+#endif
+
 #define DTMF_BUFFER_RX_SIZE  			1200
 #define DTMF_HALF_BUFFER_RX_SIZE  		(DTMF_BUFFER_RX_SIZE >> 1)
 #define DTMF_COUNT_NUM  			8
@@ -20,6 +25,7 @@ typedef struct
 {
   DTMFEvent_t event;
   int16_t *data;
+  volatile uint8_t *in_use;
 } DTMFMessage_t;
 
 #endif /* INC_DTMF_DTMF_TYPES_H_ */

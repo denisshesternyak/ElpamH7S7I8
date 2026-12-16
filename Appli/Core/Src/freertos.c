@@ -595,7 +595,7 @@ void StartAudioTask(void *argument)
   /* Infinite loop */
   for (;;)
   {
-    if (osMessageQueueGet(xAudioQueueHandle, &audio_notify, NULL, osWaitForever) == osOK)
+    if (osMessageQueueGet(xAudioQueueHandle, &audio_notify, NULL, audio_queue_timeout()) == osOK)
     {
       audio_process(&audio_notify);
     }

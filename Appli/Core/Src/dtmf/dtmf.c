@@ -9,7 +9,6 @@
 #include "audio_types.h"
 #include "lcd_types.h"
 #include "defines.h"
-#include "lcd_strings_menu.h"
 #include "test_types.h"
 
 #define DTMF_TEST_NUMBER 	0
@@ -93,8 +92,10 @@ void dtmf_init (void)
   }
   release_btn = true;
 
-//  DTMFMessage_t msg = { .event = DTMF_START, .data = NULL };
-//  osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
+  osDelay(2000);
+
+  DTMFMessage_t msg = { .event = DTMF_START, .data = NULL };
+  osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
 
 //  LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_DTMF };
 //  osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
@@ -166,7 +167,11 @@ static void dtmf_start (void)
   osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
 
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
-  notify_audio(AUDIO_START, AUDIO_DTMF);
+#if DTMF_TX_DEBUG
+  notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_1S);
+#else
+  notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
+#endif
 }
 
 static void dtmf_check (DTMFMessage_t *msg)
@@ -179,10 +184,14 @@ static void dtmf_check (DTMFMessage_t *msg)
     return;
   }
 
-  for (size_t i = 0; i < DTMF_HALF_BUFFER_RX_SIZE; i++)
+  if (is_dtmf_running)
   {
-    samples[i] = msg->data[2 * i + 1]; // only right channel
+    for (size_t i = 0; i < DTMF_HALF_BUFFER_RX_SIZE; i++)
+      samples[i] = msg->data[2 * i + 1]; // only right channel
   }
+  if (msg->in_use)
+    *msg->in_use = 0;
+  if (!is_dtmf_running) return;
 
   for (uint8_t i = 0; i < DTMF_COUNT_NUM; i++)
   {
@@ -198,11 +207,6 @@ static void dtmf_check (DTMFMessage_t *msg)
 //    fl = true;
 
   post_test();
-
-  if(!is_dtmf_running) return;
-
-  osDelay(10);
-  notify_audio(AUDIO_PLAY, AUDIO_DTMF);
 }
 
 static void dtmf_stop (void)
@@ -212,7 +216,7 @@ static void dtmf_stop (void)
   is_dtmf_running = false;
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
-  notify_audio(AUDIO_STOP, AUDIO_DTMF);
+  notify_audio(AUDIO_PREPARE_STOP, AUDIO_DTMF);
 }
 
 static void dtmf_clear_pass ()
@@ -296,8 +300,8 @@ static void post_test (void)
 
   char digit = row_col[row][col];
 //    LOG_DEBUG("digit: %c (power: %u / %u)\n", digit, max_row, max_col);
-//  LOG_DEBUG("digit: %c", digit);
-  digit_handler(digit);
+  LOG_DEBUG("digit: %c", digit);
+//  digit_handler(digit);
 }
 
 static void digit_handler (char digit)
@@ -338,29 +342,25 @@ static void digit_handler (char digit)
     else if (digit == '1')
     {
       LOG_INFO("DTMF '*I_WAIL'");
-      dtmf_stop();
-      notify_audio_start_task_medium(AUDIO_SIN, SINUS_REGULAR_120S);
+      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_REGULAR_120S);
       notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '2')
     {
       LOG_INFO("DTMF '*CHEM_A'");
-      dtmf_stop();
-      notify_audio_start_task_medium(AUDIO_SIN, SINUS_CHEMICAL_90S);
+      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_CHEMICAL_90S);
       notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '3')
     {
       LOG_INFO("DTMF '*A_CLR1'");
-      dtmf_stop();
-      notify_audio_start_task_medium(AUDIO_SIN, SINUS_ALL_CLEAR_60S);
+      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_60S);
       notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '4')
     {
       LOG_INFO("DTMF '*A_CLR2'");
-      dtmf_stop();
-      notify_audio_start_task_medium(AUDIO_SIN, SINUS_ALL_CLEAR_120S);
+      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_120S);
       notify_test_start (TEST_START_SINUS);
     }
   }
@@ -392,8 +392,7 @@ static void notify_audio_start_task_medium (AudioType_t type, SinTask_t task)
       .priority = AUDIO_PRIORITY_MEDIUM,
       .sample = {
 	  .type = type,
-	  .sin_task = task,
-	  .filename = get_sinus_menu_items_str(task, 0) } };
+	  .sin_task = task } };
 
   osMessageQueuePut(xAudioQueueHandle, &audio_notify, 0, 10);
 }

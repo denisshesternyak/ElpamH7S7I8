@@ -19,7 +19,7 @@
 #define LOG_BACKUP_DIR_PATH_U 	((const TCHAR *)u"/log/backup")
 #define LOG_FILE_PATH_U 	((const TCHAR *)u"/log/log.txt")
 
-#define USED_SD 		1
+#define USED_SD 		0
 #define MAINTENANCE_PASSWORD 	"9999"
 #define DTMF_PASSWORD 	        "123"
 
