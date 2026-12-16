@@ -1,10 +1,12 @@
 #include "audio_generate_sin.h"
 #include "string.h"
 #include <math.h>
+#include "logger.h"
 
 static uint32_t phase_inc_ch1;
 static uint32_t phase_inc_ch2;
 
+static int16_t sin_table_base[WAVE_TABLE_SIZE];
 static int16_t sin_table[WAVE_TABLE_SIZE];
 static uint32_t phase_acc_ch1 = 0;
 static uint32_t phase_acc_ch2 = 0;
@@ -34,11 +36,25 @@ static void init_tone (ToneMode_t mode,
 		       uint32_t param1,
 		       uint32_t param2);
 
-void audio_init_sin_table (void)
+void audio_init_sin_table(void)
 {
   for (int i = 0; i < WAVE_TABLE_SIZE; i++)
   {
-    sin_table[i] = (int16_t) (sinf(M_TWOPI * i / WAVE_TABLE_SIZE) * 32767);
+    sin_table_base[i] = (int16_t)(sinf(M_TWOPI * i / WAVE_TABLE_SIZE) * 32767.0f);
+  }
+  memcpy(sin_table, sin_table_base, sizeof(sin_table));
+}
+
+void audio_set_volume(uint8_t value)
+{
+  static uint8_t v = 0;
+  if (value > MAX_VOLUME_PLAYBACK) value = MAX_VOLUME_PLAYBACK;
+  if (v == value) return;
+  v = value;
+
+  for (int i = 0; i < WAVE_TABLE_SIZE; i++)
+  {
+    sin_table[i] = (int16_t)(((int32_t)sin_table_base[i] * value) / 150);
   }
 }
 

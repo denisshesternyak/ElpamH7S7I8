@@ -75,6 +75,7 @@ typedef struct
 } inc_data_t;
 
 void audio_init_sin_table (void);
+void audio_set_volume(uint8_t value);
 void audio_generate_sine (Audio_Player_t *player, uint8_t *buffer, uint32_t samples_per_channel);
 void init_generation (SinTask_t sinus);
 void set_increment (uint32_t value_ch1, uint32_t value_ch2);

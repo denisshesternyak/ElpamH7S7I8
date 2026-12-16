@@ -6,6 +6,7 @@
 #include "audio.h"
 #include <stdio.h>
 #include "logger.h"
+#include "app_freertos.h"
 
 #define STATUS_BAR_LINE_Y_POS  		35
 
@@ -20,6 +21,8 @@
 
 static char volumeBuffer[MAX_VOLUME_SIZE] = { 0 };
 static int8_t volumeIndex = 0;
+
+static void lcd_notify_volume (AudioType_t type, uint16_t volume);
 
 static void volume_change_status (const char *str)
 {
@@ -79,7 +82,7 @@ void Volume_SendVolume (void)
 {
   // send to SPI
   uint8_t level = (volumeBuffer[0] * 100) + (volumeBuffer[1] * 10) + volumeBuffer[2];
-  audio_set_volume_playback(level);
+  lcd_notify_volume(AUDIO_VOLUME_CURRENT, level);
   volume_change_status(MAX_UPDATE_STR);
   audio_write_volume(level);
 }
@@ -101,4 +104,13 @@ void Volume_UpdateValue (void)
   char field_str[4];
   snprintf(field_str, sizeof(field_str), "%1d", volumeBuffer[volumeIndex]);
   hx8357_write_alignedX_string(VOLUME_VALUE_X + field_offset, VOLUME_VALUE_Y, field_str, font, field_color, field_bg, ALIGN_LEFT);
+}
+
+static void lcd_notify_volume (AudioType_t type, uint16_t volume)
+{
+  AudioNotify_t audio_notify = {
+        .event = type,
+        .priority = AUDIO_PRIORITY_LOW,
+        .value = volume };
+  osMessageQueuePut(xAudioQueueHandle, &audio_notify, 0, 10);
 }

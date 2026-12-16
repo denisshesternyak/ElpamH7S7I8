@@ -156,7 +156,7 @@ uint8_t audio_read_volume (void)
 
   player.volume_task = volume;
   player.volume_current = volume;
-  audio_set_volume_playback(volume);
+  audio_set_volume(volume);
   return volume;
 }
 
@@ -189,15 +189,15 @@ void audio_process (AudioNotify_t *audio_notify)
     case AUDIO_VOLUME_DAC:
       player.volume_task = audio_notify->value;
       player.volume_current = audio_notify->value;
-      audio_set_volume_playback(audio_notify->value);
+      audio_set_volume(player.volume_current);
       break;
     case AUDIO_VOLUME_CURRENT:
       player.volume_current = audio_notify->value;
-      audio_set_volume_playback(player.volume_current);
+      audio_set_volume(player.volume_current);
       break;
     case AUDIO_VOLUME_PREV_TASK:
       player.volume_current = player.volume_task;
-      audio_set_volume_playback(player.volume_current);
+      audio_set_volume(player.volume_current);
       break;
     default:
       audio_event(audio_notify);
@@ -417,83 +417,23 @@ static void audio_volume (AudioVolume_t *volume)
   volume->handler(player.volume_level, player.volume_value);
 }
 
-static int audio_find_closest_valid_volume (uint8_t target)
-{
-  if (target <= MIN_VOLUME)
-    return MIN_VOLUME;
-  if (target >= MAX_VOLUME)
-    return MAX_VOLUME;
-
-  for (int i = 0; i < NUM_VOLUME_BARS; i++)
-  {
-    if (valid_volume_levels[i] >= target)
-    {
-      player.volume_level = i + 1;
-      return valid_volume_levels[i];
-    }
-  }
-  return MAX_VOLUME;
-}
-
-void audio_set_volume (uint8_t value)
-{
-  uint8_t corrected_vol = audio_find_closest_valid_volume(value);
-
-  player.volume_value = corrected_vol;
-
-  uint8_t vol;
-  if (corrected_vol >= MAX_VOLUME)
-    vol = MAX_VOLUME_CODEC;
-  else if (corrected_vol <= MIN_VOLUME)
-    vol = MIN_VOLUME_CODEC;
-  else
-    vol = CNVR_VOL(corrected_vol);
-
-  audio_cmd_send_volume_announc(vol);
-
-  system_status.max_volume = (corrected_vol == MAX_VOLUME);
-
-  //uint8_t bar_index = find_volume_index(corrected) + 1;
-  //VolumeIndicator_SetLevelSilent(&volumeIndicator, bar_index);
-}
-
-static uint8_t convert_level(uint8_t level)
-{
-  if(level >= 150) return 150;
-  else if(level >= 140) return 149;
-  else if(level >= 130) return 148;
-  else if(level >= 120) return 147;
-  else if(level >= 110) return 145;
-  else if(level >= 100) return 143;
-  else if(level >= 90) return 141;
-  else if(level >= 80) return 139;
-  else if(level >= 70) return 136;
-  else if(level >= 60) return 133;
-  else if(level >= 50) return 130;
-  else if(level >= 40) return 126;
-  else if(level >= 30) return 121;
-  else if(level >= 20) return 114;
-  else if(level >= 10) return 101;
-  else if(level >= 9) return 95;
-  else if(level >= 8) return 93;
-  else if(level >= 7) return 90;
-  else if(level >= 6) return 88;
-  else if(level >= 5) return 84;
-  else if(level >= 4) return 81;
-  else return 0;
-}
-
-void audio_set_volume_playback (uint8_t level)
-{
-  level = convert_level(level);
-
-  uint8_t vol = 0;
-  if (level == 0) vol = MAX_VOLUME_PLAYBACK;
-  else if (level >= MAX_VOLUME_PLAYBACK) vol = MIN_VOLUME_PLAYBACK;
-  else vol = (uint8_t)(129 + (level * 127 / MAX_VOLUME_PLAYBACK));
-
-  audio_cmd_send_volume_dac(vol);
-}
+//static int audio_find_closest_valid_volume (uint8_t target)
+//{
+//  if (target <= MIN_VOLUME)
+//    return MIN_VOLUME;
+//  if (target >= MAX_VOLUME)
+//    return MAX_VOLUME;
+//
+//  for (int i = 0; i < NUM_VOLUME_BARS; i++)
+//  {
+//    if (valid_volume_levels[i] >= target)
+//    {
+//      player.volume_level = i + 1;
+//      return valid_volume_levels[i];
+//    }
+//  }
+//  return MAX_VOLUME;
+//}
 
 void audio_get_volume_level(uint8_t *level, uint8_t *value)
 {
@@ -554,7 +494,7 @@ static void audio_start_sinus (AudioNotify_t *audio_notify)
   if(player.is_playing || !player.is_arming)
     return;
 
-  audio_start_amp_drv();
+  audio_stop_amp_drv();
   system_status.main_tone = true;
 
   LOG_INFO("Start playback sinus %s", audio_notify->sample.filename);
@@ -619,7 +559,7 @@ static void audio_start_sd (AudioNotify_t *audio_notify)
 
   system_status.main_tone = true;
 
-  audio_start_amp_drv();
+  audio_stop_amp_drv();
 
   player.file_info.filename = audio_notify->sample.filename;
 
@@ -683,7 +623,7 @@ static void audio_stop_sd (void)
   audio_stop_amp_drv();
 
   player.volume_current = player.volume_task;
-  audio_set_volume_playback(player.volume_current);
+  audio_set_volume(player.volume_current);
 
   LOG_INFO("Stop playback from uSD");
 }
@@ -748,10 +688,10 @@ static void audio_start_motorola (void)
 
 //  system_status.main_tone = true;
 
-//  audio_start_amp_drv();
+  audio_stop_amp_drv();
 
   player.volume_current = player.volume_task;
-  audio_set_volume_playback(player.volume_current);
+  audio_set_volume(player.volume_current);
 
   player.is_motorola = true;
 //  audio_cmd_IN2R_enable();
@@ -1019,12 +959,12 @@ void audio_volume_timeout (void)
     player.volume_current -= VOLUME_FADE_STEP;
   }
 
-  audio_set_volume_playback(player.volume_current);
+  audio_set_volume(player.volume_current);
   osTimerStart(VolumeTimerHandle, VOLUME_TIMER);
   return;
 
 end:
-  audio_set_volume_playback(player.volume_current);
+  audio_set_volume(player.volume_current);
   osTimerStop(VolumeTimerHandle);
 }
 
