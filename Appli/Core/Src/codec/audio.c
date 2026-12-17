@@ -32,8 +32,11 @@ static int16_t dma_buffer_rx[DTMF_BUFFER_RX_SIZE] __attribute__((section(".extra
 
 static uint16_t dtmf_buffer_tx[DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
 static Audio_Player_t dtmf_tone;
-static volatile enum { DTMF_ACTIVE, DTMF_DRAINING, DTMF_DRAINED } dtmf_tx_state;
-static unsigned dtmf_silent_halves;
+static volatile bool dtmf_draining;
+static volatile bool dtmf_drain_notified;
+static volatile unsigned dtmf_silent_halves;
+static volatile SinTask_t dtmf_next_signal = SINUS_NONE;
+static enum { DTMF_OUT_OFF, DTMF_OUT_HPL, DTMF_OUT_LINE } dtmf_output;
 static int16_t dtmf_blocks[2][DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
 static volatile uint8_t dtmf_in_use[2];
 static unsigned dtmf_block;
@@ -96,6 +99,7 @@ static void audio_stop_motorola (void);
 static void audio_prepare_stop_motorola (void);
 
 // DTMF
+static void dtmf_set_signal (SinTask_t task);
 static void audio_start_dtmf (SinTask_t task);
 static void audio_play_dtmf (void);
 static void audio_stop_dtmf (void);
@@ -190,8 +194,13 @@ void audio_process (AudioNotify_t *audio_notify)
     case AUDIO_IDLE:
       break;
     case AUDIO_DTMF_DRAINED:
-      if (player.type == AUDIO_DTMF && dtmf_tx_state == DTMF_DRAINED)
-        audio_stop(audio_notify);
+      if (player.type == AUDIO_DTMF && player.is_recording && dtmf_drain_notified)
+      {
+        if (dtmf_next_signal != SINUS_NONE)
+          dtmf_set_signal(dtmf_next_signal);
+        else if (dtmf_draining)
+          audio_stop(audio_notify);
+      }
       break;
     case AUDIO_ARMIG:
       audio_arming(audio_notify->arming);
@@ -815,16 +824,51 @@ static void dtmf_fill_tx_half (unsigned offset)
     audio_generate_sine(&dtmf_tone, dst, DTMF_BUFFER_RX_SIZE / 4);
 }
 
+/* AudioTask owns the codec SPI bus. Never change analog routes from a DMA IRQ. */
 static void dtmf_set_signal (SinTask_t task)
 {
+  const bool prompt = task == SINUS_420HZ_100mS;
+  const bool change = dtmf_output != (prompt ? DTMF_OUT_HPL : DTMF_OUT_LINE);
+
+  if (player.is_recording && change && dtmf_silent_halves < 2)
+  {
+    /* Drain the old route before enabling the new output. */
+    taskENTER_CRITICAL();
+    dtmf_next_signal = task;
+    if (dtmf_output == DTMF_OUT_LINE)
+      dtmf_tone.is_prepare_stoped = true;
+    taskEXIT_CRITICAL();
+    return;
+  }
+
+  if (change)
+  {
+    audio_cmd_quiet_disable();  // HPR stays muted throughout the DTMF session
+    if (prompt)
+    {
+      audio_cmd_playback_disable();
+      audio_cmd_dtmf_enable();
+      dtmf_output = DTMF_OUT_HPL;
+    }
+    else
+    {
+      audio_cmd_dtmf_disable();
+      audio_cmd_playback_enable();
+      dtmf_output = DTMF_OUT_LINE;
+    }
+  }
+
+  taskENTER_CRITICAL();
+  dtmf_next_signal = SINUS_NONE;
+  dtmf_drain_notified = false;
   dtmf_tone = (Audio_Player_t){0};
   dtmf_silent_halves = 0;
   if (task == SINUS_NONE)
     dtmf_tone.is_prepare_stoped = true;
   else
     init_generation(task);
+  taskEXIT_CRITICAL();
 
-  /* Only before DMA starts are both halves available for writing. */
   if (!player.is_recording)
   {
     dtmf_fill_tx_half(0);
@@ -834,24 +878,18 @@ static void dtmf_set_signal (SinTask_t task)
 
 static void audio_start_dtmf (SinTask_t task)
 {
+  dtmf_draining = false;
   if (player.is_recording)
   {
-    /* Protect generator state from the RX DMA IRQ. Each released TX half
-       gets the new signal in playback order, without touching live samples. */
-    taskENTER_CRITICAL();
-    dtmf_tx_state = DTMF_ACTIVE;
     dtmf_set_signal(task);
-    taskEXIT_CRITICAL();
     return;
   }
 
-  dtmf_tx_state = DTMF_ACTIVE;
   audio_cmd_IN3R_enable();
   dtmf_copying = false;
-  audio_cmd_playback_enable();
-  osDelay(1);
   audio_cmd_I2S_to_DAC();
   dtmf_set_signal(task);
+  osDelay(1);
   player.is_recording = true;
   audio_play_dtmf();
 }
@@ -889,15 +927,18 @@ static void audio_stop_dtmf (void)
   HAL_I2S_Init(CODEC_I2S_HANDLER);
 
   audio_cmd_playback_disable();
+  audio_cmd_dtmf_disable();
   audio_cmd_IN3R_disable();
-//  LOG_INFO("Stop record DTMF");
+  dtmf_output = DTMF_OUT_OFF;
+  dtmf_next_signal = SINUS_NONE;
+  dtmf_drain_notified = false;
 }
 
 static void audio_prepare_stop_dtmf (void)
 {
   /* The DTMF session expired. Drain the last two TX halves before stopping. */
   if (player.is_recording)
-    dtmf_tx_state = DTMF_DRAINING;
+    dtmf_draining = true;
   else
   {
     player.type = AUDIO_NONE;
@@ -1133,16 +1174,14 @@ static void dtmf_process_half (unsigned offset)
 
   dtmf_fill_tx_half(offset);
 
-  if (dtmf_tx_state != DTMF_ACTIVE)
+  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE) &&
+      dtmf_silent_halves == 2 && !dtmf_drain_notified)
   {
-    if (dtmf_tx_state == DTMF_DRAINING && dtmf_silent_halves == 2)
-    {
-      AudioNotify_t notify = {0};
-      if (send_audio_notify(&notify, AUDIO_DTMF_DRAINED, AUDIO_DTMF, player.priority, 0) == osOK)
-        dtmf_tx_state = DTMF_DRAINED;
-    }
-    return;
+    AudioNotify_t notify = {0};
+    if (send_audio_notify(&notify, AUDIO_DTMF_DRAINED, AUDIO_DTMF, player.priority, 0) == osOK)
+      dtmf_drain_notified = true;
   }
+  if (dtmf_draining) return;
 
   if (offset != 0 && dtmf_copying)
   {

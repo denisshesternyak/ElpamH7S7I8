@@ -93,13 +93,13 @@ void dtmf_init (void)
   }
   release_btn = true;
 
-  osDelay(2000);
+  // osDelay(2000);
 
-  DTMFMessage_t msg = {
-    .line = DTMF_LINE_LOCAL,
-    .event = DTMF_START
-  };
-  osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
+  // DTMFMessage_t msg = {
+  //   .line = DTMF_LINE_LOCAL,
+  //   .event = DTMF_START
+  // };
+  // osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
 
 //  LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_DTMF };
 //  osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
@@ -166,12 +166,14 @@ void dtmf_process (DTMFMessage_t *msg)
 static void dtmf_start (DTMFLine_t line)
 {
   if (is_dtmf_running || line == DTMF_LINE_NONE) return;
+  LOG_DEBUG("DTMF Start");
 
   active_line = line;
+
   if (line == DTMF_LINE_RING)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_SET);
+
   release_btn = true;
-  LOG_DEBUG("DTMF Start");
   is_dtmf_running = true;
   osTimerStart(RecordingTimerHandle, RECORDING_TIME);
 
@@ -190,7 +192,7 @@ static void dtmf_check (DTMFMessage_t *msg)
 
   if (!msg->data)
   {
-    LOG_WARN("DTMFMessage_t is null");
+//    LOG_WARN("DTMFMessage_t is null");
     return;
   }
 
@@ -224,19 +226,21 @@ static void dtmf_stop (bool hangup)
   if (!is_dtmf_running && !hangup) return;
   if (active_line == DTMF_LINE_RING)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_RESET);
-  /* A hangup can still interrupt a tone draining after the session timeout. */
+  
   if (hangup)
     active_line = DTMF_LINE_NONE;
+
   if (is_dtmf_running)
   {
     LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
     osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
   }
-  LOG_DEBUG("DTMF Stop");
+
   is_dtmf_running = false;
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
   notify_audio(hangup ? AUDIO_STOP : AUDIO_PREPARE_STOP, AUDIO_DTMF);
+  LOG_DEBUG("DTMF Stop");
 }
 
 static void dtmf_clear_pass ()
@@ -291,10 +295,8 @@ static void post_test (void)
       col = i - 4;
     }
 
-  if (row < 0 || col < 0)
-    return;
-
-  if (max_row < TRASH || max_col < TRASH)
+  /* A completely silent RX window also releases the previous key. */
+  if (row < 0 || col < 0 || max_row < TRASH || max_col < TRASH)
   {
     release_btn = true;
     return;
@@ -320,7 +322,7 @@ static void post_test (void)
 
   char digit = row_col[row][col];
 //    LOG_DEBUG("digit: %c (power: %u / %u)\n", digit, max_row, max_col);
-//  LOG_DEBUG("digit: %c", digit);
+  LOG_DEBUG("digit: %c", digit);
   digit_handler(digit);
 }
 
@@ -334,13 +336,14 @@ static void digit_handler (char digit)
       bool match = (strncmp(passwordBuffer, correctPassword, PASS_COUNT) == 0);
       if (match)
       {
-	is_pass_confirm = true;
-	LOG_INFO("DTMF: Password confirmed");
+        notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
+        is_pass_confirm = true;
+        LOG_INFO("DTMF: Password confirmed");
       }
       else
       {
-	LOG_WARN("DTMF: Incorrect password");
-	dtmf_clear_pass();
+        LOG_WARN("DTMF: Incorrect password");
+        dtmf_clear_pass();
       }
     }
     osTimerStart(RecordingTimerHandle, RECORDING_TIME);

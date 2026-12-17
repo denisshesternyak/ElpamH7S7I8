@@ -349,8 +349,7 @@ void audio_cmd_IN3R_enable (void)
 
 void audio_cmd_IN3R_disable (void)
 {
-  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);			// Page 1
-
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x00);			// Page 0
   audio_cmd_write_cmd(AIC32X4_ADCSETUP, 0x00); 	  // Right ADC powered down
   audio_cmd_write_cmd(AIC32X4_ADCMUTE, 0x88);     // Mute both ADCs, gain 0 dB
 }
@@ -446,4 +445,17 @@ void audio_cmd_quiet_disable (void)
 {
   audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);		// Page 1
   audio_cmd_write_cmd(AIC32X4_HPRGAIN, 0x40); 		// HPR gain 0 dB, driver is muted
+}
+
+void audio_cmd_dtmf_enable (void)
+{
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);		// Page 1
+  audio_cmd_write_cmd(AIC32X4_HPLROUTE, 0x08);   	// LDAC -> HPL
+  audio_cmd_write_cmd(AIC32X4_HPLGAIN, 0x00);		// HPL gain 0 dB, driver is unmuted
+}
+
+void audio_cmd_dtmf_disable (void)
+{
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);		// Page 1
+  audio_cmd_write_cmd(AIC32X4_HPLGAIN, 0x40); 		// HPL gain 0 dB, driver is muted
 }
