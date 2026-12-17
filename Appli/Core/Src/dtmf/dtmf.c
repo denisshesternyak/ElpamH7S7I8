@@ -6,7 +6,7 @@
 #include "app_freertos.h"
 #include "events.h"
 #include <stdio.h>
-#include "audio_types.h"
+#include "audio.h"
 #include "lcd_types.h"
 #include "defines.h"
 #include "test_types.h"
@@ -42,6 +42,8 @@ static uint8_t passwordIndex = 0;
 static const char correctPassword[] = DTMF_PASSWORD;
 static bool release_btn = false;
 static bool is_dtmf_running = false;
+static bool cancel_pending;
+static uint32_t cancel_tick;
 static bool ready_beep_pending;
 static uint32_t first_beep_tick;
 static unsigned rx_windows;
@@ -58,7 +60,7 @@ static void dtmf_check (DTMFMessage_t *msg);
 static void dtmf_stop (bool hangup);
 static void notify_audio (AudioEvent_t event, AudioType_t type);
 static void notify_arming (bool arming);
-static void notify_audio_start_task_medium (AudioType_t type, SinTask_t task);
+static bool notify_audio_start_task_medium (AudioType_t type, SinTask_t task);
 static void notify_test_start (TestEvent_t event);
 
 #if DTMF_TEST_NUMBER
@@ -89,6 +91,15 @@ static void sin_data(int f_row, int f_col)
 }
 #endif
 
+static bool dtmf_line_low (DTMFLine_t line)
+{
+  if (line == DTMF_LINE_LOCAL)
+    return HAL_GPIO_ReadPin(LOCAL_OH_GPIO_Port, LOCAL_OH_Pin) == GPIO_PIN_RESET;
+  if (line == DTMF_LINE_RING)
+    return HAL_GPIO_ReadPin(RING_GPIO_Port, RING_Pin) == GPIO_PIN_RESET;
+  return false;
+}
+
 void dtmf_init (void)
 {
   for (uint8_t i = 0; i < DTMF_COUNT_NUM; i++)
@@ -97,20 +108,15 @@ void dtmf_init (void)
   }
   release_btn = true;
 
-  // osDelay(2000);
-
-  // DTMFMessage_t msg = {
-  //   .line = DTMF_LINE_LOCAL,
-  //   .event = DTMF_START
-  // };
-  // osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
-
-//  LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_DTMF };
-//  osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
-
-#if DTMF_TEST_NUMBER
+  /* EXTI is enabled before the RTOS queue exists. Recover a call already low. */
+#if !DTMF_TEST_NUMBER
+  if (dtmf_line_low(DTMF_LINE_LOCAL))
+    dtmf_start(DTMF_LINE_LOCAL);
+  else if (dtmf_line_low(DTMF_LINE_RING))
+    dtmf_start(DTMF_LINE_RING);
+#else
   osDelay(1000);
-  dtmf_start();
+  dtmf_start(DTMF_LINE_LOCAL);
   osDelay(1000);
 
   sin_data(852, 1477);  // 9
@@ -150,10 +156,11 @@ void dtmf_process (DTMFMessage_t *msg)
     case DTMF_IDLE:
       break;
     case DTMF_START:
-      dtmf_start(msg->line);
+      if (dtmf_line_low(msg->line))
+        dtmf_start(msg->line);
       break;
     case DTMF_HANGUP:
-      if (msg->line != DTMF_LINE_NONE && msg->line == active_line)
+      if (msg->line != DTMF_LINE_NONE && msg->line == active_line && !dtmf_line_low(msg->line))
         dtmf_stop(true);
       break;
     case DTMF_CHECK:
@@ -170,8 +177,9 @@ void dtmf_process (DTMFMessage_t *msg)
 static void dtmf_start (DTMFLine_t line)
 {
   if (is_dtmf_running || line == DTMF_LINE_NONE) return;
-  LOG_DEBUG("DTMF Start");
+  LOG_INFO("DTMF start line=%u", (unsigned)line);
 
+  cancel_pending = false;
   active_line = line;
   if (line == DTMF_LINE_RING)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_SET);
@@ -184,7 +192,19 @@ static void dtmf_start (DTMFLine_t line)
 
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   osDelay(2000);
-  notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
+  /* A contact may have bounced or the caller may already have hung up. */
+#if !DTMF_TEST_NUMBER
+  if (!dtmf_line_low(line))
+  {
+    dtmf_stop(true);
+    return;
+  }
+#endif
+  if (!notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS))
+  {
+    dtmf_stop(true);
+    return;
+  }
   first_beep_tick = osKernelGetTickCount();
   ready_beep_pending = true;
   rx_windows = 0;
@@ -197,7 +217,7 @@ static void dtmf_check (DTMFMessage_t *msg)
 
   if (!msg->data)
   {
-    LOG_WARN("DTMFMessage_t is null");
+//    LOG_WARN("DTMFMessage_t is null");
     return;
   }
 
@@ -215,17 +235,15 @@ static void dtmf_check (DTMFMessage_t *msg)
     *msg->in_use = 0;
   if (!is_dtmf_running) return;
 
+  if (rx_windows++ == 0)
+    LOG_INFO("DTMF first RX block");
+
   /* Do not sleep in the task that releases the two RX buffers. */
   if (ready_beep_pending && osKernelGetTickCount() - first_beep_tick >= osKernelGetTickFreq())
   {
     ready_beep_pending = false;
+    LOG_DEBUG("DTMF RX blocks=%u IN3R peak=%ld", rx_windows, (long)rx_peak);
     notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
-  }
-  if (++rx_windows >= (uint32_t)FS / DTMF_HALF_BUFFER_RX_SIZE)
-  {
-    // LOG_DEBUG("DTMF RX blocks=%u IN3R peak=%ld", rx_windows, (long)rx_peak);
-    rx_windows = 0;
-    rx_peak = 0;
   }
 
   for (uint8_t i = 0; i < DTMF_COUNT_NUM; i++)
@@ -260,10 +278,11 @@ static void dtmf_stop (bool hangup)
   }
 
   is_dtmf_running = false;
+  cancel_pending = false;
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
-  notify_audio(hangup ? AUDIO_STOP : AUDIO_PREPARE_STOP, AUDIO_DTMF);
-  LOG_DEBUG("DTMF Stop hangup=%u", (unsigned)hangup);
+  notify_audio(hangup ? AUDIO_STOP : AUDIO_DTMF_END_SESSION, AUDIO_DTMF);
+  LOG_INFO("DTMF stop hangup=%u", (unsigned)hangup);
 }
 
 static void dtmf_clear_pass ()
@@ -345,12 +364,24 @@ static void post_test (void)
 
   char digit = row_col[row][col];
 //    LOG_DEBUG("digit: %c (power: %u / %u)\n", digit, max_row, max_col);
- LOG_DEBUG("digit: %c", digit);
+  LOG_DEBUG("DTMF RX key detected");
   digit_handler(digit);
 }
 
 static void digit_handler (char digit)
 {
+  /* The first 5 clears the password. Only a second 5 may accelerate its fade. */
+  if (cancel_pending)
+  {
+    cancel_pending = false;
+    if (digit == '5' && osKernelGetTickCount() - cancel_tick < DOUBLE_CANCEL &&
+        audio_dtmf_line_active())
+    {
+      notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_DTMF);
+      return;
+    }
+  }
+
   if (!is_pass_confirm)
   {
     passwordBuffer[passwordIndex++] = digit;
@@ -383,6 +414,10 @@ static void digit_handler (char digit)
     else if (digit == '5')
     {
       LOG_INFO("DTMF '*DISARM'");
+      cancel_pending = audio_dtmf_line_active();
+      cancel_tick = osKernelGetTickCount();
+      notify_audio(AUDIO_PREPARE_STOP, AUDIO_DTMF);
+      osTimerStart(RecordingTimerHandle, RECORDING_TIME);
       notify_arming(false);
       dtmf_clear_pass();
     }
@@ -432,7 +467,7 @@ static void notify_arming (bool arming)
   osMessageQueuePut(xAudioQueueHandle, &audio_notify, 0, 10);
 }
 
-static void notify_audio_start_task_medium (AudioType_t type, SinTask_t task)
+static bool notify_audio_start_task_medium (AudioType_t type, SinTask_t task)
 {
   AudioNotify_t audio_notify = {
       .event = AUDIO_START,
@@ -441,7 +476,10 @@ static void notify_audio_start_task_medium (AudioType_t type, SinTask_t task)
 	  .type = type,
 	  .sin_task = task } };
 
-  osMessageQueuePut(xAudioQueueHandle, &audio_notify, 0, 10);
+  if (osMessageQueuePut(xAudioQueueHandle, &audio_notify, 0, 10) == osOK)
+    return true;
+  LOG_ERROR("DTMF audio start queue full");
+  return false;
 }
 
 static void notify_test_start (TestEvent_t event)

@@ -103,7 +103,8 @@ static void dtmf_set_signal (SinTask_t task);
 static void audio_start_dtmf (SinTask_t task);
 static void audio_play_dtmf (void);
 static void audio_stop_dtmf (void);
-static void audio_prepare_stop_dtmf (void);
+static void audio_end_dtmf_session (void);
+static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step);
 
 // QUIET
 static void audio_start_quiet (AudioNotify_t *audio_notify);
@@ -200,11 +201,16 @@ void audio_process (AudioNotify_t *audio_notify)
           dtmf_set_signal(dtmf_next_signal);
         else if (dtmf_draining)
           audio_stop(audio_notify);
-        else if (dtmf_output == DTMF_OUT_HPL)
+        else
         {
-          /* Leave the right ADC active after the handset prompt. */
-          audio_cmd_dtmf_disable();
-          audio_set_volume_playback(player.volume_current);
+          /* A finished tone releases only the output. Keep IN3R and DMA running. */
+          if (dtmf_output == DTMF_OUT_LINE)
+            audio_cmd_playback_disable();
+          else if (dtmf_output == DTMF_OUT_HPL)
+          {
+            audio_cmd_dtmf_disable();
+            audio_set_volume_playback(player.volume_current);
+          }
           dtmf_output = DTMF_OUT_OFF;
           dtmf_drain_notified = false;
         }
@@ -243,7 +249,15 @@ void audio_process (AudioNotify_t *audio_notify)
 static void audio_event (AudioNotify_t *audio_notify)
 {
   if (audio_notify->priority < player.priority)
+  {
+    if (audio_notify->event == AUDIO_START && audio_notify->sample.type == AUDIO_DTMF)
+    {
+      LOG_WARN("DTMF start rejected: audio priority=%u", (unsigned)player.priority);
+      DTMFMessage_t msg = { .event = DTMF_STOP };
+      osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
+    }
     return;
+  }
   /* A late hangup must not change the type of an unrelated playback. */
   if (audio_notify->sample.type == AUDIO_DTMF && audio_notify->event != AUDIO_START &&
       player.type != AUDIO_DTMF)
@@ -262,6 +276,9 @@ static void audio_event (AudioNotify_t *audio_notify)
       break;
     case AUDIO_STOP:
       audio_stop(audio_notify);
+      break;
+    case AUDIO_DTMF_END_SESSION:
+      audio_end_dtmf_session();
       break;
     case AUDIO_PREPARE_STOP:
       audio_prepare_stop(audio_notify, FADE_OUT_SAMPLE, FADE_OUT_STEP);
@@ -391,7 +408,7 @@ static void audio_prepare_stop (AudioNotify_t *audio_notify, uint32_t fade, uint
       audio_prepare_stop_motorola();
       break;
     case AUDIO_DTMF:
-      audio_prepare_stop_dtmf();
+      audio_prepare_stop_dtmf(fade, fade_step);
       break;
     default:
       break;
@@ -915,7 +932,9 @@ static void audio_play_dtmf (void)
   if (init == HAL_OK)
     dma = HAL_I2SEx_TransmitReceive_DMA(CODEC_I2S_HANDLER, dtmf_buffer_tx,
                                        (uint16_t *)dma_buffer_rx, DTMF_BUFFER_RX_SIZE);
-  if (init != HAL_OK || dma != HAL_OK)
+  if (init == HAL_OK && dma == HAL_OK)
+    LOG_INFO("DTMF full-duplex DMA started");
+  else
   {
     LOG_ERROR("DTMF start failed init=%d DMA=%d I2Serr=%lx", init, dma, (unsigned long)hi2s6.ErrorCode);
     audio_stop_dtmf();
@@ -942,7 +961,22 @@ static void audio_stop_dtmf (void)
   dtmf_drain_notified = false;
 }
 
-static void audio_prepare_stop_dtmf (void)
+bool audio_dtmf_line_active (void)
+{
+  return player.is_recording && dtmf_output == DTMF_OUT_LINE && !dtmf_tone.is_prepare_stoped;
+}
+
+static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step)
+{
+  /* The DMA ISR advances the generator's 64-bit sample counters. */
+  taskENTER_CRITICAL();
+  dtmf_next_signal = SINUS_NONE;
+  if (audio_dtmf_line_active())
+    set_fade_stop(fade, fade_step);
+  taskEXIT_CRITICAL();
+}
+
+static void audio_end_dtmf_session (void)
 {
   /* The DTMF session expired. Drain the last two TX halves before stopping. */
   if (player.is_recording)
@@ -1182,7 +1216,7 @@ static void dtmf_process_half (unsigned offset)
 
   dtmf_fill_tx_half(offset);
 
-  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE || dtmf_output == DTMF_OUT_HPL) &&
+  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE || dtmf_output != DTMF_OUT_OFF) &&
       dtmf_silent_halves == 2 && !dtmf_drain_notified)
   {
     AudioNotify_t notify = {0};
