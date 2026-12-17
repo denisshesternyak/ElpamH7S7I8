@@ -5,7 +5,6 @@
 #include "logger.h"
 #include "app_freertos.h"
 #include "events.h"
-#include <stdio.h>
 #include "audio.h"
 #include "lcd_types.h"
 #include "defines.h"
@@ -46,8 +45,6 @@ static bool cancel_pending;
 static uint32_t cancel_tick;
 static bool ready_beep_pending;
 static uint32_t first_beep_tick;
-static unsigned rx_windows;
-static int32_t rx_peak;
 static DTMFLine_t active_line = DTMF_LINE_NONE;
 
 static void dtmf_clear_pass ();
@@ -177,7 +174,6 @@ void dtmf_process (DTMFMessage_t *msg)
 static void dtmf_start (DTMFLine_t line)
 {
   if (is_dtmf_running || line == DTMF_LINE_NONE) return;
-  LOG_INFO("DTMF start line=%u", (unsigned)line);
 
   cancel_pending = false;
   active_line = line;
@@ -207,42 +203,25 @@ static void dtmf_start (DTMFLine_t line)
   }
   first_beep_tick = osKernelGetTickCount();
   ready_beep_pending = true;
-  rx_windows = 0;
-  rx_peak = 0;
 }
 
 static void dtmf_check (DTMFMessage_t *msg)
 {
-//  LOG_DEBUG("DTMF Check");
-
-  if (!msg->data)
-  {
-//    LOG_WARN("DTMFMessage_t is null");
-    return;
-  }
+  if (!msg->data) return;
 
   if (is_dtmf_running)
   {
     for (size_t i = 0; i < DTMF_HALF_BUFFER_RX_SIZE; i++)
-    {
-      int32_t x = msg->data[2 * i + 1]; // IN3R
-      samples[i] = (int16_t)x;
-      if (x < 0) x = -x;
-      if (x > rx_peak) rx_peak = x;
-    }
+      samples[i] = msg->data[2 * i + 1]; // IN3R
   }
   if (msg->in_use)
     *msg->in_use = 0;
   if (!is_dtmf_running) return;
 
-  if (rx_windows++ == 0)
-    LOG_INFO("DTMF first RX block");
-
   /* Do not sleep in the task that releases the two RX buffers. */
   if (ready_beep_pending && osKernelGetTickCount() - first_beep_tick >= osKernelGetTickFreq())
   {
     ready_beep_pending = false;
-    LOG_DEBUG("DTMF RX blocks=%u IN3R peak=%ld", rx_windows, (long)rx_peak);
     notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
   }
 
@@ -250,14 +229,6 @@ static void dtmf_check (DTMFMessage_t *msg)
   {
     power_all[i] = goertzel(samples, coeff[i]);
   }
-
-//    printf("buff:\r\n");
-//    for(size_t j = 0; j < DTMF_HALF_BUFFER_RX_SIZE; j++)
-//    {
-//      printf("%d ", samples[j]);
-//    }
-//    printf("\r\n");
-//    fl = true;
 
   post_test();
 }
@@ -282,7 +253,6 @@ static void dtmf_stop (bool hangup)
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
   notify_audio(hangup ? AUDIO_STOP : AUDIO_DTMF_END_SESSION, AUDIO_DTMF);
-  LOG_INFO("DTMF stop hangup=%u", (unsigned)hangup);
 }
 
 static void dtmf_clear_pass ()
@@ -363,8 +333,6 @@ static void post_test (void)
   release_btn = false;
 
   char digit = row_col[row][col];
-//    LOG_DEBUG("digit: %c (power: %u / %u)\n", digit, max_row, max_col);
-  LOG_DEBUG("DTMF RX key detected");
   digit_handler(digit);
 }
 

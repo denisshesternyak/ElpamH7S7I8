@@ -932,9 +932,7 @@ static void audio_play_dtmf (void)
   if (init == HAL_OK)
     dma = HAL_I2SEx_TransmitReceive_DMA(CODEC_I2S_HANDLER, dtmf_buffer_tx,
                                        (uint16_t *)dma_buffer_rx, DTMF_BUFFER_RX_SIZE);
-  if (init == HAL_OK && dma == HAL_OK)
-    LOG_INFO("DTMF full-duplex DMA started");
-  else
+  if (init != HAL_OK || dma != HAL_OK)
   {
     LOG_ERROR("DTMF start failed init=%d DMA=%d I2Serr=%lx", init, dma, (unsigned long)hi2s6.ErrorCode);
     audio_stop_dtmf();

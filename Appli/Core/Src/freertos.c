@@ -895,7 +895,6 @@ void AnnouncementCallback(void *argument)
 void RecordingCallback(void *argument)
 {
   /* USER CODE BEGIN RecordingCallback */
-  LOG_DEBUG("DTMF listening time's up");
   audio_recording_timeout();
   /* USER CODE END RecordingCallback */
 }
