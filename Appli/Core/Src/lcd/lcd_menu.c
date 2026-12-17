@@ -912,8 +912,17 @@ void RunAmplifiresTest(bool prev_menu)
 
   lcd_notify_start_task_low(AUDIO_TEST, SINUS_420HZ_120S,
                             get_sinus_menu_items_str((uint8_t)SINUS_420HZ_120S, LANG_EN));
-  osDelay(100);
+  osDelay(50);
   FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
+
+  for (uint8_t i = 0; i < AMP_COUNT; i++) {
+    tester_amp_turn_on(i);
+  }
+  osDelay(40);
+  for (uint8_t i = 0; i < AMP_COUNT; i++) {
+    tester_amp_turn_off(i);
+  }
+  osDelay(40);
 
   for (uint8_t i = 0; i < AMP_COUNT; i++) {
     if (test_should_abort(apmplifiresTestMunu)) break;
@@ -981,7 +990,7 @@ void RunDriversTest(bool prev_menu)
   FaultsDisplay_SetStatus(STATUS_LIST_DRV, STATUS_LIST_BAD);
 
   lcd_notify_start_task_low(AUDIO_QUIET, SINUS_420HZ_120S, NULL);
-  osDelay(100);
+  osDelay(50);
 
   for (uint8_t i = 0; i < DRV_COUNT; i++) {
     if (test_should_abort(driversTestMenu)) break;

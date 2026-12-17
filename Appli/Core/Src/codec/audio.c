@@ -494,7 +494,7 @@ static void audio_start_sinus (AudioNotify_t *audio_notify)
   if(player.is_playing || !player.is_arming)
     return;
 
-  audio_stop_amp_drv();
+  audio_start_amp_drv();
   system_status.main_tone = true;
 
   LOG_INFO("Start playback sinus %s", audio_notify->sample.filename);
@@ -559,7 +559,7 @@ static void audio_start_sd (AudioNotify_t *audio_notify)
 
   system_status.main_tone = true;
 
-  audio_stop_amp_drv();
+  audio_start_amp_drv();
 
   player.file_info.filename = audio_notify->sample.filename;
 
@@ -688,7 +688,7 @@ static void audio_start_motorola (void)
 
 //  system_status.main_tone = true;
 
-  audio_stop_amp_drv();
+  audio_start_amp_drv();
 
   player.volume_current = player.volume_task;
   audio_set_volume(player.volume_current);
@@ -715,7 +715,7 @@ static void audio_stop_motorola (void)
 
 //  audio_cmd_IN2R_disable();
 //  osDelay(1);
-//  audio_stop_amp_drv();
+  audio_stop_amp_drv();
 
   LOG_INFO("Stop playback motorola");
 }
@@ -860,7 +860,7 @@ static void audio_stop_test (void)
   stop_playback(false);
   audio_cmd_playback_disable();
 //  audio_set_volume_playback(player.volume_task);
-  audio_stop_amp_drv();
+//  audio_stop_amp_drv();
   LOG_INFO("Stop playback test");
 }
 

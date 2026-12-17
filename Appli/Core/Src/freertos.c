@@ -737,7 +737,7 @@ void StartSDTask(void *argument)
   for (;;)
   {
     osEventFlagsWait(SDEventHandle, SD_EVENT, osFlagsWaitAll, osWaitForever);
-    osDelay(50);
+//    osDelay(50);
 
     if (sdfs_is_detected())
     {
