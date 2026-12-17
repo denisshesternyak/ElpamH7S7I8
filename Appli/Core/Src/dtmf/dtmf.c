@@ -42,6 +42,10 @@ static uint8_t passwordIndex = 0;
 static const char correctPassword[] = DTMF_PASSWORD;
 static bool release_btn = false;
 static bool is_dtmf_running = false;
+static bool ready_beep_pending;
+static uint32_t first_beep_tick;
+static unsigned rx_windows;
+static int32_t rx_peak;
 static DTMFLine_t active_line = DTMF_LINE_NONE;
 
 static void dtmf_clear_pass ();
@@ -169,10 +173,8 @@ static void dtmf_start (DTMFLine_t line)
   LOG_DEBUG("DTMF Start");
 
   active_line = line;
-
   if (line == DTMF_LINE_RING)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_SET);
-
   release_btn = true;
   is_dtmf_running = true;
   osTimerStart(RecordingTimerHandle, RECORDING_TIME);
@@ -181,9 +183,12 @@ static void dtmf_start (DTMFLine_t line)
   osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
 
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
+  osDelay(2000);
   notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
-  osDelay(1000);
-  notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
+  first_beep_tick = osKernelGetTickCount();
+  ready_beep_pending = true;
+  rx_windows = 0;
+  rx_peak = 0;
 }
 
 static void dtmf_check (DTMFMessage_t *msg)
@@ -192,18 +197,36 @@ static void dtmf_check (DTMFMessage_t *msg)
 
   if (!msg->data)
   {
-//    LOG_WARN("DTMFMessage_t is null");
+    LOG_WARN("DTMFMessage_t is null");
     return;
   }
 
   if (is_dtmf_running)
   {
     for (size_t i = 0; i < DTMF_HALF_BUFFER_RX_SIZE; i++)
-      samples[i] = msg->data[2 * i + 1]; // only right channel
+    {
+      int32_t x = msg->data[2 * i + 1]; // IN3R
+      samples[i] = (int16_t)x;
+      if (x < 0) x = -x;
+      if (x > rx_peak) rx_peak = x;
+    }
   }
   if (msg->in_use)
     *msg->in_use = 0;
   if (!is_dtmf_running) return;
+
+  /* Do not sleep in the task that releases the two RX buffers. */
+  if (ready_beep_pending && osKernelGetTickCount() - first_beep_tick >= osKernelGetTickFreq())
+  {
+    ready_beep_pending = false;
+    notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
+  }
+  if (++rx_windows >= (uint32_t)FS / DTMF_HALF_BUFFER_RX_SIZE)
+  {
+    // LOG_DEBUG("DTMF RX blocks=%u IN3R peak=%ld", rx_windows, (long)rx_peak);
+    rx_windows = 0;
+    rx_peak = 0;
+  }
 
   for (uint8_t i = 0; i < DTMF_COUNT_NUM; i++)
   {
@@ -240,7 +263,7 @@ static void dtmf_stop (bool hangup)
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
   notify_audio(hangup ? AUDIO_STOP : AUDIO_PREPARE_STOP, AUDIO_DTMF);
-  LOG_DEBUG("DTMF Stop");
+  LOG_DEBUG("DTMF Stop hangup=%u", (unsigned)hangup);
 }
 
 static void dtmf_clear_pass ()
@@ -322,7 +345,7 @@ static void post_test (void)
 
   char digit = row_col[row][col];
 //    LOG_DEBUG("digit: %c (power: %u / %u)\n", digit, max_row, max_col);
-  LOG_DEBUG("digit: %c", digit);
+ LOG_DEBUG("digit: %c", digit);
   digit_handler(digit);
 }
 
@@ -336,6 +359,7 @@ static void digit_handler (char digit)
       bool match = (strncmp(passwordBuffer, correctPassword, PASS_COUNT) == 0);
       if (match)
       {
+        ready_beep_pending = false;
         notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
         is_pass_confirm = true;
         LOG_INFO("DTMF: Password confirmed");

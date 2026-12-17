@@ -36,7 +36,7 @@ static volatile bool dtmf_draining;
 static volatile bool dtmf_drain_notified;
 static volatile unsigned dtmf_silent_halves;
 static volatile SinTask_t dtmf_next_signal = SINUS_NONE;
-static enum { DTMF_OUT_OFF, DTMF_OUT_HPL, DTMF_OUT_LINE } dtmf_output;
+static volatile enum { DTMF_OUT_OFF, DTMF_OUT_HPL, DTMF_OUT_LINE } dtmf_output;
 static int16_t dtmf_blocks[2][DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
 static volatile uint8_t dtmf_in_use[2];
 static unsigned dtmf_block;
@@ -200,6 +200,14 @@ void audio_process (AudioNotify_t *audio_notify)
           dtmf_set_signal(dtmf_next_signal);
         else if (dtmf_draining)
           audio_stop(audio_notify);
+        else if (dtmf_output == DTMF_OUT_HPL)
+        {
+          /* Leave the right ADC active after the handset prompt. */
+          audio_cmd_dtmf_disable();
+          audio_set_volume_playback(player.volume_current);
+          dtmf_output = DTMF_OUT_OFF;
+          dtmf_drain_notified = false;
+        }
       }
       break;
     case AUDIO_ARMIG:
@@ -887,9 +895,9 @@ static void audio_start_dtmf (SinTask_t task)
 
   audio_cmd_IN3R_enable();
   dtmf_copying = false;
+  osDelay(1);
   audio_cmd_I2S_to_DAC();
   dtmf_set_signal(task);
-  osDelay(1);
   player.is_recording = true;
   audio_play_dtmf();
 }
@@ -1174,7 +1182,7 @@ static void dtmf_process_half (unsigned offset)
 
   dtmf_fill_tx_half(offset);
 
-  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE) &&
+  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE || dtmf_output == DTMF_OUT_HPL) &&
       dtmf_silent_halves == 2 && !dtmf_drain_notified)
   {
     AudioNotify_t notify = {0};
