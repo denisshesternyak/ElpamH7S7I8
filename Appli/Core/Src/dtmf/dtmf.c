@@ -413,6 +413,12 @@ static void digit_handler (char digit)
       notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_120S);
       notify_test_start (TEST_START_SINUS);
     }
+    else if (digit == '6')
+    {
+      LOG_INFO("DTMF '*_VOICE'");
+      notify_audio(AUDIO_DTMF_VOICE, AUDIO_DTMF);
+      osTimerStart(RecordingTimerHandle, RECORDING_TIME);
+    }
   }
 }
 

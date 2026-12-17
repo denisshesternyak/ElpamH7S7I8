@@ -36,7 +36,7 @@ static volatile bool dtmf_draining;
 static volatile bool dtmf_drain_notified;
 static volatile unsigned dtmf_silent_halves;
 static volatile SinTask_t dtmf_next_signal = SINUS_NONE;
-static volatile enum { DTMF_OUT_OFF, DTMF_OUT_HPL, DTMF_OUT_LINE } dtmf_output;
+static volatile enum { DTMF_OUT_OFF, DTMF_OUT_HPL, DTMF_OUT_LINE, DTMF_OUT_VOICE } dtmf_output;
 static int16_t dtmf_blocks[2][DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
 static volatile uint8_t dtmf_in_use[2];
 static unsigned dtmf_block;
@@ -103,6 +103,7 @@ static void dtmf_set_signal (SinTask_t task);
 static void audio_start_dtmf (SinTask_t task);
 static void audio_play_dtmf (void);
 static void audio_stop_dtmf (void);
+static void audio_start_dtmf_voice (void);
 static void audio_end_dtmf_session (void);
 static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step);
 
@@ -276,6 +277,9 @@ static void audio_event (AudioNotify_t *audio_notify)
       break;
     case AUDIO_STOP:
       audio_stop(audio_notify);
+      break;
+    case AUDIO_DTMF_VOICE:
+      audio_start_dtmf_voice();
       break;
     case AUDIO_DTMF_END_SESSION:
       audio_end_dtmf_session();
@@ -849,9 +853,37 @@ static void dtmf_fill_tx_half (unsigned offset)
     audio_generate_sine(&dtmf_tone, dst, DTMF_BUFFER_RX_SIZE / 4);
 }
 
+static void audio_start_dtmf_voice (void)
+{
+  if (!player.is_recording || dtmf_draining || dtmf_output == DTMF_OUT_VOICE)
+    return;
+
+  audio_cmd_playback_disable();
+  audio_cmd_dtmf_disable();
+  audio_cmd_quiet_disable();
+
+  /* Voice bypasses the DAC. Keep full-duplex DMA running for keypad input. */
+  taskENTER_CRITICAL();
+  dtmf_tone.is_prepare_stoped = true;
+  dtmf_next_signal = SINUS_NONE;
+  dtmf_drain_notified = false;
+  dtmf_output = DTMF_OUT_VOICE;
+  taskEXIT_CRITICAL();
+
+  audio_cmd_dtmf_voice_enable();
+}
+
+static void audio_stop_dtmf_voice (void)
+{
+  if (dtmf_output != DTMF_OUT_VOICE) return;
+  audio_cmd_dtmf_voice_disable();
+  dtmf_output = DTMF_OUT_OFF;
+}
+
 /* AudioTask owns the codec SPI bus. Never change analog routes from a DMA IRQ. */
 static void dtmf_set_signal (SinTask_t task)
 {
+  audio_stop_dtmf_voice();
   const bool prompt = task == SINUS_420HZ_100mS;
   const bool change = dtmf_output != (prompt ? DTMF_OUT_HPL : DTMF_OUT_LINE);
 
@@ -946,6 +978,7 @@ static void audio_stop_dtmf (void)
   if (!player.is_recording) return;
 
   player.is_recording = false;
+  audio_stop_dtmf_voice();
 
   HAL_I2S_DMAStop(CODEC_I2S_HANDLER);
   hi2s6.Init.MCLKOutput = I2S_MCLKOUTPUT_DISABLE;
@@ -966,6 +999,7 @@ bool audio_dtmf_line_active (void)
 
 static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step)
 {
+  audio_stop_dtmf_voice();
   /* The DMA ISR advances the generator's 64-bit sample counters. */
   taskENTER_CRITICAL();
   dtmf_next_signal = SINUS_NONE;
@@ -976,6 +1010,7 @@ static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step)
 
 static void audio_end_dtmf_session (void)
 {
+  audio_stop_dtmf_voice();
   /* The DTMF session expired. Drain the last two TX halves before stopping. */
   if (player.is_recording)
     dtmf_draining = true;
@@ -1214,7 +1249,9 @@ static void dtmf_process_half (unsigned offset)
 
   dtmf_fill_tx_half(offset);
 
-  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE || dtmf_output != DTMF_OUT_OFF) &&
+  /* Silent TX halves are normal while IN3R feeds the line outputs directly. */
+  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE ||
+       dtmf_output == DTMF_OUT_HPL || dtmf_output == DTMF_OUT_LINE) &&
       dtmf_silent_halves == 2 && !dtmf_drain_notified)
   {
     AudioNotify_t notify = {0};

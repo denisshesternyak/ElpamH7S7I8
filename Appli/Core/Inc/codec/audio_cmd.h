@@ -43,6 +43,8 @@ void audio_cmd_IN3R_disable (void);
 
 void audio_cmd_dtmf_enable (void);
 void audio_cmd_dtmf_disable (void);
+void audio_cmd_dtmf_voice_enable (void);
+void audio_cmd_dtmf_voice_disable (void);
 void audio_cmd_quiet_enable (void);
 void audio_cmd_quiet_disable (void);
 
