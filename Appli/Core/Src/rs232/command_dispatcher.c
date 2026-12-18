@@ -183,7 +183,6 @@ void handle_disarm (UART_HandleTypeDef *huart)
     osDelay(300);
   }
   notify_arming(false);
-
   LOG_INFO("Motorola '*DISARM'");
 
 #if defined(USE_DEBUG_COMMAND_DISPATCHER)

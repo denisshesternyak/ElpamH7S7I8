@@ -2,6 +2,7 @@
 #include "lcd_types.h"
 #include "math.h"
 #include "FreeRTOS.h"
+#include "task.h"
 #include "cmsis_os2.h"
 #include "queue.h"
 #include "string.h"
@@ -15,6 +16,7 @@
 #include "i2s.h"
 #include "app_freertos.h"
 #include "dtmf_types.h"
+#include "test_types.h"
 #include <math.h>
 #include "metadata.h"
 
@@ -28,6 +30,21 @@ static Audio_Player_t player;
 
 static uint8_t dma_buffer_tx[AUDIO_BUFFER_SIZE] __attribute__((section(".extram")));
 static int16_t dma_buffer_rx[DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
+
+static uint16_t dtmf_buffer_tx[DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
+static Audio_Player_t dtmf_tone;
+static volatile bool dtmf_draining;
+static volatile bool dtmf_drain_notified;
+static volatile unsigned dtmf_silent_halves;
+static volatile SinTask_t dtmf_next_signal = SINUS_NONE;
+static _Atomic uint32_t dtmf_test_id;
+static volatile enum { DTMF_OUT_OFF, DTMF_OUT_HPL, DTMF_OUT_LINE, DTMF_OUT_VOICE } dtmf_output;
+static int16_t dtmf_blocks[2][DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
+static volatile uint8_t dtmf_in_use[2];
+static unsigned dtmf_block;
+static bool dtmf_copying;
+
+_Static_assert(DTMF_BUFFER_RX_SIZE % 4 == 0, "Each DMA half must contain complete stereo frames");
 
 // List of acceptable levels
 const uint8_t valid_volume_levels[] = {
@@ -84,10 +101,13 @@ static void audio_stop_motorola (void);
 static void audio_prepare_stop_motorola (void);
 
 // DTMF
-static void audio_start_dtmf (void);
+static void dtmf_set_signal (SinTask_t task);
+static void dtmf_release_output (void);
+static void audio_start_dtmf (SinTask_t task);
 static void audio_play_dtmf (void);
 static void audio_stop_dtmf (void);
-static void audio_prepare_stop_dtmf (void);
+static void audio_start_dtmf_voice (void);
+static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step);
 
 // QUIET
 static void audio_start_quiet (AudioNotify_t *audio_notify);
@@ -177,6 +197,27 @@ void audio_process (AudioNotify_t *audio_notify)
   {
     case AUDIO_IDLE:
       break;
+    case AUDIO_DTMF_DRAINED:
+      if (player.type == AUDIO_DTMF && player.is_recording && dtmf_drain_notified)
+      {
+        if (dtmf_next_signal != SINUS_NONE)
+          dtmf_set_signal(dtmf_next_signal);
+        else if (dtmf_draining)
+          audio_stop(audio_notify);
+        else
+        {
+          /* A finished tone releases only the output. Keep IN3R and DMA running. */
+          if (dtmf_output == DTMF_OUT_LINE)
+            audio_cmd_playback_disable();
+          else if (dtmf_output == DTMF_OUT_HPL)
+          {
+            audio_cmd_dtmf_disable();
+            audio_set_volume_playback(player.volume_current);
+          }
+          dtmf_release_output();
+        }
+      }
+      break;
     case AUDIO_ARMIG:
       audio_arming(audio_notify->arming);
       break;
@@ -210,6 +251,18 @@ void audio_process (AudioNotify_t *audio_notify)
 static void audio_event (AudioNotify_t *audio_notify)
 {
   if (audio_notify->priority < player.priority)
+  {
+    if (audio_notify->event == AUDIO_START && audio_notify->sample.type == AUDIO_DTMF)
+    {
+      LOG_WARN("DTMF start rejected: audio priority=%u", (unsigned)player.priority);
+      DTMFMessage_t msg = { .event = DTMF_STOP };
+      osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
+    }
+    return;
+  }
+  /* A late hangup must not change the type of an unrelated playback. */
+  if (audio_notify->sample.type == AUDIO_DTMF && audio_notify->event != AUDIO_START &&
+      player.type != AUDIO_DTMF)
     return;
   player.priority = audio_notify->priority;
   if(audio_notify->sample.type != AUDIO_CURRENT_TYPE)
@@ -225,6 +278,16 @@ static void audio_event (AudioNotify_t *audio_notify)
       break;
     case AUDIO_STOP:
       audio_stop(audio_notify);
+      break;
+    case AUDIO_DTMF_VOICE:
+      audio_start_dtmf_voice();
+      break;
+    case AUDIO_DTMF_END_SESSION:
+      /* Finish a selected siren even if it is still waiting for the prompt. */
+      if (audio_dtmf_siren_active())
+        dtmf_draining = true;
+      else
+        audio_stop(audio_notify);
       break;
     case AUDIO_PREPARE_STOP:
       audio_prepare_stop(audio_notify, FADE_OUT_SAMPLE, FADE_OUT_STEP);
@@ -259,7 +322,7 @@ static void audio_start (AudioNotify_t *audio_notify)
       audio_start_motorola();
       break;
     case AUDIO_DTMF:
-      audio_start_dtmf();
+      audio_start_dtmf(audio_notify->sample.sin_task);
       break;
     case AUDIO_QUIET:
       audio_start_quiet(audio_notify);
@@ -289,9 +352,6 @@ static void audio_play (AudioNotify_t *audio_notify)
       break;
     case AUDIO_MOTOROLA:
       audio_play_motorola();
-      break;
-    case AUDIO_DTMF:
-      audio_play_dtmf();
       break;
     case AUDIO_QUIET:
       audio_play_quiet();
@@ -357,7 +417,7 @@ static void audio_prepare_stop (AudioNotify_t *audio_notify, uint32_t fade, uint
       audio_prepare_stop_motorola();
       break;
     case AUDIO_DTMF:
-      audio_prepare_stop_dtmf();
+      audio_prepare_stop_dtmf(fade, fade_step);
       break;
     default:
       break;
@@ -385,7 +445,7 @@ static void audio_arming (bool arming)
 
 static void audio_timer (void)
 {
-  if (player.is_announcement || player.is_playing || player.is_recording)
+  if (player.is_announcement || player.is_playing)
   {
     osTimerStart(BacklightTimerHandle, INACTIVITY_TIMEOUT_MS);
   }
@@ -468,9 +528,7 @@ void audio_announcement_timeout (void)
 void audio_recording_timeout (void)
 {
   if(!player.is_recording) return;
-  player.is_recording = false;
-
-  DTMFMessage_t msg = { .event = DTMF_STOP, .data = NULL };
+  DTMFMessage_t msg = { .event = DTMF_TIMEOUT };
   osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
 }
 
@@ -726,25 +784,164 @@ static void audio_prepare_stop_motorola (void)
 }
 
 // DTMF
-static void audio_start_dtmf (void)
-{
-//  LOG_INFO("Start record DTMF");
 
-  player.is_recording = true;
+static void dtmf_fill_tx_half (unsigned offset)
+{
+  uint8_t *dst = (uint8_t *)&dtmf_buffer_tx[offset];
+  if (dtmf_tone.is_prepare_stoped)
+  {
+    memset(dst, 0, sizeof(dtmf_buffer_tx) / 2);
+    if (dtmf_silent_halves < 2)
+      dtmf_silent_halves++;
+  }
+  else
+    audio_generate_sine(&dtmf_tone, dst, DTMF_BUFFER_RX_SIZE / 4);
+}
+
+static void audio_start_dtmf_voice (void)
+{
+  if (!player.is_recording || dtmf_draining || dtmf_output == DTMF_OUT_VOICE)
+    return;
+
+  audio_cmd_playback_disable();
+  audio_cmd_dtmf_disable();
+  audio_cmd_quiet_disable();
+
+  /* Voice bypasses the DAC. Keep full-duplex DMA running for keypad input. */
+  taskENTER_CRITICAL();
+  dtmf_tone.is_prepare_stoped = true;
+  dtmf_next_signal = SINUS_NONE;
+  dtmf_drain_notified = false;
+  dtmf_output = DTMF_OUT_VOICE;
+  taskEXIT_CRITICAL();
+
+  audio_cmd_dtmf_voice_enable();
+}
+
+static void audio_stop_dtmf_voice (void)
+{
+  if (dtmf_output != DTMF_OUT_VOICE) return;
+  audio_cmd_dtmf_voice_disable();
+  dtmf_output = DTMF_OUT_OFF;
+}
+
+static void start_dtmf_amp_test (void)
+{
+  /* A cancelled request may still be in the queue when the next siren starts. */
+  static uint32_t next_id;
+  if (++next_id == 0) ++next_id;
+  dtmf_test_id = next_id;
+  TestADMessage_t msg = { .event = TEST_START_SINUS, .dtmf_test_id = next_id };
+  if (osMessageQueuePut(xTestADQueueHandle, &msg, 0, 0) != osOK)
+    LOG_WARN("DTMF amplifier test queue full");
+}
+
+/* AudioTask owns the codec SPI bus. Never change analog routes from a DMA IRQ. */
+static void dtmf_set_signal (SinTask_t task)
+{
+  audio_stop_dtmf_voice();
+  const bool prompt = task == SINUS_420HZ_100mS;
+  const bool change = dtmf_output != (prompt ? DTMF_OUT_HPL : DTMF_OUT_LINE);
+
+  if (player.is_recording && change && dtmf_silent_halves < 2)
+  {
+    /* Drain the old route before enabling the new output. */
+    taskENTER_CRITICAL();
+    dtmf_next_signal = task;
+    if (dtmf_output == DTMF_OUT_LINE)
+      dtmf_tone.is_prepare_stoped = true;
+    taskEXIT_CRITICAL();
+    return;
+  }
+
+  if (change)
+  {
+    audio_cmd_quiet_disable();  // HPR stays muted throughout the DTMF session
+    if (prompt)
+    {
+      audio_cmd_playback_disable();
+      audio_cmd_dtmf_enable();
+      dtmf_output = DTMF_OUT_HPL;
+    }
+    else
+    {
+      audio_cmd_dtmf_disable();
+      audio_cmd_playback_enable();
+      dtmf_output = DTMF_OUT_LINE;
+    }
+  }
+
+  taskENTER_CRITICAL();
+  dtmf_next_signal = SINUS_NONE;
+  dtmf_drain_notified = false;
+  dtmf_tone = (Audio_Player_t){0};
+  dtmf_silent_halves = 0;
+  if (task == SINUS_NONE)
+    dtmf_tone.is_prepare_stoped = true;
+  else
+    init_generation(task);
+  taskEXIT_CRITICAL();
+
+  if (!player.is_recording)
+  {
+    dtmf_fill_tx_half(0);
+    dtmf_fill_tx_half(DTMF_HALF_BUFFER_RX_SIZE);
+  }
+  if (!prompt && task != SINUS_NONE)
+    start_dtmf_amp_test();
+}
+
+static void audio_start_dtmf (SinTask_t task)
+{
+  dtmf_draining = false;
+  if (player.is_recording)
+  {
+    dtmf_set_signal(task);
+    return;
+  }
 
   audio_cmd_IN3R_enable();
+  dtmf_copying = false;
   osDelay(1);
-
+  audio_cmd_I2S_to_DAC();
+  dtmf_set_signal(task);
+  player.is_recording = true;
   audio_play_dtmf();
 }
 
 static void audio_play_dtmf (void)
 {
   hi2s6.Init.MCLKOutput = I2S_MCLKOUTPUT_ENABLE;
-  hi2s6.Init.Mode = I2S_MODE_MASTER_RX;
+  hi2s6.Init.Mode = I2S_MODE_MASTER_FULLDUPLEX;
   hi2s6.Init.AudioFreq = I2S_AUDIOFREQ_48K;
-  HAL_I2S_Init(CODEC_I2S_HANDLER);
-  HAL_I2S_Receive_DMA(CODEC_I2S_HANDLER, (uint16_t *)dma_buffer_rx, DTMF_BUFFER_RX_SIZE);
+  /* Full duplex uses RX interrupts. Drop callbacks left by TX-only playback. */
+  hi2s6.hdmatx->XferHalfCpltCallback = NULL;
+  hi2s6.hdmatx->XferCpltCallback = NULL;
+  HAL_StatusTypeDef init = HAL_I2S_Init(CODEC_I2S_HANDLER);
+  int dma = -1;
+  if (init == HAL_OK)
+    dma = HAL_I2SEx_TransmitReceive_DMA(CODEC_I2S_HANDLER, dtmf_buffer_tx,
+                                       (uint16_t *)dma_buffer_rx, DTMF_BUFFER_RX_SIZE);
+  if (init != HAL_OK || dma != HAL_OK)
+  {
+    LOG_ERROR("DTMF start failed init=%d DMA=%d I2Serr=%lx", init, dma, (unsigned long)hi2s6.ErrorCode);
+    audio_stop_dtmf();
+    DTMFMessage_t msg = { .event = DTMF_STOP };
+    osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
+  }
+}
+
+static void dtmf_release_output (void)
+{
+  const bool siren = dtmf_output == DTMF_OUT_LINE;
+  dtmf_output = DTMF_OUT_OFF;
+  dtmf_drain_notified = false;
+  if (siren)
+  {
+    DTMFMessage_t msg = { .event = DTMF_SIREN_FINISHED };
+    if (osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 10) != osOK)
+      LOG_ERROR("DTMF siren completion queue full");
+  }
 }
 
 static void audio_stop_dtmf (void)
@@ -752,18 +949,52 @@ static void audio_stop_dtmf (void)
   if (!player.is_recording) return;
 
   player.is_recording = false;
+  audio_stop_dtmf_voice();
 
   HAL_I2S_DMAStop(CODEC_I2S_HANDLER);
   hi2s6.Init.MCLKOutput = I2S_MCLKOUTPUT_DISABLE;
   HAL_I2S_Init(CODEC_I2S_HANDLER);
 
+  audio_cmd_playback_disable();
+  audio_cmd_dtmf_disable();
   audio_cmd_IN3R_disable();
-//  LOG_INFO("Stop record DTMF");
+  dtmf_next_signal = SINUS_NONE;
+  dtmf_release_output();
 }
 
-static void audio_prepare_stop_dtmf (void)
+bool audio_dtmf_line_active (void)
 {
+  return player.is_recording && dtmf_output == DTMF_OUT_LINE && !dtmf_tone.is_prepare_stoped;
+}
 
+bool audio_dtmf_siren_active (void)
+{
+  /* Include a queued siren and the final DMA halves of a fading tone. */
+  return player.is_recording &&
+         (dtmf_output == DTMF_OUT_LINE ||
+          (dtmf_next_signal != SINUS_NONE && dtmf_next_signal != SINUS_420HZ_100mS));
+}
+
+bool audio_dtmf_commands_locked (void)
+{
+  return audio_dtmf_siren_active() || (player.is_recording && dtmf_output == DTMF_OUT_VOICE);
+}
+
+bool audio_dtmf_test_active (uint32_t id)
+{
+  return id != 0 && id == dtmf_test_id && audio_dtmf_line_active();
+}
+
+static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step)
+{
+  dtmf_test_id = 0;
+  audio_stop_dtmf_voice();
+  /* The DMA ISR advances the generator's 64-bit sample counters. */
+  taskENTER_CRITICAL();
+  dtmf_next_signal = SINUS_NONE;
+  if (audio_dtmf_line_active())
+    set_fade_stop(fade, fade_step);
+  taskEXIT_CRITICAL();
 }
 
 // QUIET
@@ -982,49 +1213,51 @@ void HAL_I2S_TxCpltCallback (I2S_HandleTypeDef *hi2s)
   send_audio_notify_playing(BUFFER_FULL);
 }
 
-//static bool fl = false;
-
-//void HAL_I2S_RxHalfCpltCallback (I2S_HandleTypeDef *hi2s)
-//{
-//  if (hi2s->Instance != SPI6)
-//    return;
-//
-//  if (!player.is_recording || player.event == AUDIO_STOP)
-//      return;
-//
-////  if(!fl)
-////  {
-////    memcpy(dma_buffer_rx, dtmf_test_digit_1, 100);
-////    for(int j = 0; j < 100; j++)
-////    {
-////      printf("%04x ", dma_buffer_rx[j]);
-////    }
-////    printf("---\r\n");
-////    fl = true;
-////  }
-//
-//  DTMFMessage_t msg;
-//  msg.event = DTMF_CHECK;
-//  msg.data = dma_buffer_rx;
-//
-//  osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
-//}
-
-void HAL_I2S_RxCpltCallback (I2S_HandleTypeDef *hi2s)
+/* Keep the detector's full stereo window stable while DMA wraps around. */
+static void dtmf_process_half (unsigned offset)
 {
-  if (hi2s->Instance != SPI6)
-    return;
+  /* Drop a whole window if the decoder still owns both blocks. */
+  if (offset == 0)
+    dtmf_copying = !dtmf_in_use[dtmf_block];
 
-  if (!player.is_recording) {
-    player.priority = AUDIO_PRIORITY_IDLE;
-    return;
+  if (dtmf_copying)
+    memcpy(&dtmf_blocks[dtmf_block][offset], &dma_buffer_rx[offset], sizeof(dma_buffer_rx) / 2);
+
+  dtmf_fill_tx_half(offset);
+
+  /* Silent TX halves are normal while IN3R feeds the line outputs directly. */
+  if ((dtmf_draining || dtmf_next_signal != SINUS_NONE ||
+       dtmf_output == DTMF_OUT_HPL || dtmf_output == DTMF_OUT_LINE) &&
+      dtmf_silent_halves == 2 && !dtmf_drain_notified)
+  {
+    AudioNotify_t notify = {0};
+    if (send_audio_notify(&notify, AUDIO_DTMF_DRAINED, AUDIO_DTMF, player.priority, 0) == osOK)
+      dtmf_drain_notified = true;
   }
+  if (dtmf_draining) return;
 
-  DTMFMessage_t msg;
-  msg.event = DTMF_CHECK;
-  msg.data = dma_buffer_rx;
+  if (offset != 0 && dtmf_copying)
+  {
+    DTMFMessage_t msg = { .event = DTMF_CHECK, .data = dtmf_blocks[dtmf_block],
+                          .in_use = &dtmf_in_use[dtmf_block] };
+    *msg.in_use = 1;
+    if (osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0) == osOK)
+      dtmf_block ^= 1U;
+    else
+      *msg.in_use = 0;
+  }
+}
 
-  osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
+void HAL_I2SEx_TxRxHalfCpltCallback (I2S_HandleTypeDef *hi2s)
+{
+  if (hi2s->Instance == SPI6 && player.is_recording)
+    dtmf_process_half(0);
+}
+
+void HAL_I2SEx_TxRxCpltCallback (I2S_HandleTypeDef *hi2s)
+{
+  if (hi2s->Instance == SPI6 && player.is_recording)
+    dtmf_process_half(DTMF_HALF_BUFFER_RX_SIZE);
 }
 
 static osStatus_t send_audio_notify (AudioNotify_t *audio_notify,

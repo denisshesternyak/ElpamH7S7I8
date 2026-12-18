@@ -26,6 +26,7 @@
 #include "lcd_widget_driver.h"
 #include "lcd_widget_logging.h"
 #include "app_freertos.h"
+#include "audio.h"
 #include "rtc.h"
 #include "sdfs.h"
 #include "analog.h"
@@ -1428,7 +1429,7 @@ static void display_menu_item (uint8_t visualIndex,
 
 static void lcd_inactivity_timeout ()
 {
-  if(is_motorola)
+  if (is_motorola || is_dtmf)
   {
     BLK_OFF();
     isBacklightOn = false;
@@ -1674,19 +1675,22 @@ void change_screen (MenuType type)
     case MENU_TYPE_MOTOROLA:
       is_motorola = true;
       currentMenu = motorolaInfoMenu;
-      draw_menuScreen(true);
+      if (isBacklightOn)
+	draw_menuScreen(true);
       break;
 
     case MENU_TYPE_DTMF:
       is_dtmf = true;
       currentMenu = dtmfInfoMenu;
-      draw_menuScreen(true);
+      if (isBacklightOn)
+        draw_menuScreen(true);
       break;
 
     case MENU_TYPE_PREVIOUS:
       if (!currentMenu->parent)	return;
       if (is_dtmf) {
 	HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_RESET);
+        osTimerStart(BacklightTimerHandle, INACTIVITY_TIMEOUT_MS);
       }
       is_motorola = false;
       is_dtmf = false;
@@ -1719,20 +1723,31 @@ void change_batt_srtatus(TestMsg_t *testMsg)
   BatteriesDisplay_SetStatus(testMsg->ind, (StatusIndTest_t) testMsg->status ? STATUS_LIST_OK : STATUS_LIST_BAD);
 }
 
-void test_amp_drv (void)
+static bool amp_test_active (uint32_t dtmf_test_id)
 {
-  if (currentMenu != sinusInfoMenu && !(is_motorola || is_dtmf)) return;
+  if (dtmf_test_id)
+    return audio_dtmf_test_active(dtmf_test_id);
+  return currentMenu == sinusInfoMenu || is_motorola || is_dtmf;
+}
+
+void test_amp_drv (uint32_t dtmf_test_id)
+{
+  if (!amp_test_active(dtmf_test_id)) return;
 
   LOG_INFO("Start amp/drv tests");
 
   for(uint8_t i=0; i < AMP_COUNT; i++)
   {
-    if (currentMenu != sinusInfoMenu && !(is_motorola || is_dtmf)) break;
-
-    FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
+    if (!amp_test_active(dtmf_test_id)) break;
 
     tester_amp_turn_on(i);
-    osDelay(425);
+    if (dtmf_test_id)
+    {
+      for (unsigned elapsed = 0; elapsed < 425 && audio_dtmf_test_active(dtmf_test_id); elapsed += 5)
+        osDelay(5);
+    }
+    else
+      osDelay(425);
 
     uint16_t amp_adc = 0;
     uint16_t cur_adc = 0;
@@ -1741,11 +1756,15 @@ void test_amp_drv (void)
     const uint16_t count = 1000;
 
     for (uint16_t j = 0; j<count; j++) {
+      if (dtmf_test_id && !audio_dtmf_test_active(dtmf_test_id)) break;
       amp_adc_accum += get_adc_value(ADC_AMPLIFIER_MEAS);
       cur_adc_accum += get_adc_value(ADC_CURRENT_MEAS);
 
       osDelay(1);
     }
+
+    tester_amp_turn_off(i);
+    if (dtmf_test_id && !audio_dtmf_test_active(dtmf_test_id)) break;
 
     amp_adc = amp_adc_accum/count;
     cur_adc = cur_adc_accum/count;
@@ -1755,6 +1774,7 @@ void test_amp_drv (void)
     StatusTest_t status;
     const char *status_msg = "";
 
+    FaultsDisplay_SetStatus(STATUS_LIST_AMP, STATUS_LIST_OK);
     if(res)
     {
       status = STATUS_OK;
@@ -1767,9 +1787,8 @@ void test_amp_drv (void)
     Report_SetStatus(REPORT_LIST_AMP_DRV_1+i, res);
 
     LOG_INFO("Amp %d: ADC %d, %dmV, res %s", i+1, amp_adc, val_mv, status_msg);
-    LOG_INFO("Cur %d: ADC %d, %dmV", i+1, cur_adc);
+    LOG_INFO("Cur %d: ADC %d", i+1, cur_adc);
 
-    tester_amp_turn_off(i);
     system_status.amplifier_driver[i] = res;
     TestAmplDisplay_SetStatus(i, status);
 

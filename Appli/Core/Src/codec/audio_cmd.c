@@ -349,8 +349,7 @@ void audio_cmd_IN3R_enable (void)
 
 void audio_cmd_IN3R_disable (void)
 {
-  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);			// Page 1
-
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x00);			// Page 0
   audio_cmd_write_cmd(AIC32X4_ADCSETUP, 0x00); 	  // Right ADC powered down
   audio_cmd_write_cmd(AIC32X4_ADCMUTE, 0x88);     // Mute both ADCs, gain 0 dB
 }
@@ -446,4 +445,41 @@ void audio_cmd_quiet_disable (void)
 {
   audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);		// Page 1
   audio_cmd_write_cmd(AIC32X4_HPRGAIN, 0x40); 		// HPR gain 0 dB, driver is muted
+}
+
+void audio_cmd_dtmf_enable (void)
+{
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);		// Page 1
+  audio_cmd_write_cmd(AIC32X4_HPLROUTE, 0x08);   	// LDAC -> HPL
+  audio_cmd_write_cmd(AIC32X4_HPLGAIN, 0x00);		// HPL gain 0 dB, driver is unmuted
+}
+
+void audio_cmd_dtmf_disable (void)
+{
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);		// Page 1
+  audio_cmd_write_cmd(AIC32X4_HPLGAIN, 0x40); 		// HPL gain 0 dB, driver is muted
+}
+
+void audio_cmd_dtmf_voice_enable (void)
+{
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);		// Page 1
+
+  audio_cmd_write_cmd(AIC32X4_LMICPGANIN, 0x88);	// CM1 and IN3R to LEFT_N
+
+  audio_cmd_write_cmd(AIC32X4_RMICPGAPIN, 0x08);	// Route IN3R to RIGHT_P with 20K input impedance
+  audio_cmd_write_cmd(AIC32X4_RMICPGANIN, 0x80); 	// Route CM1 to RIGHT_N with 20K input impedance
+
+  audio_cmd_write_cmd(AIC32X4_LOLROUTE, 0x01); 		// LOR -> LOL
+  audio_cmd_write_cmd(AIC32X4_LORROUTE, 0x02);   	// MAR -> LOR
+
+  audio_cmd_unmute_LO();
+}
+
+void audio_cmd_dtmf_voice_disable (void)
+{
+  audio_cmd_mute_LO();
+  audio_cmd_write_cmd(AIC32X4_PSEL, 0x01);
+  audio_cmd_write_cmd(AIC32X4_LOLROUTE, 0x08); // LDAC -> LOL
+  audio_cmd_write_cmd(AIC32X4_LORROUTE, 0x08); // RDAC -> LOR
+  audio_cmd_write_cmd(AIC32X4_LMICPGANIN, 0x80); // Disconnect IN3R from LEFT_N
 }
