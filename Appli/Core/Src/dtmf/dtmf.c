@@ -135,7 +135,7 @@ void dtmf_init (void)
   else if (dtmf_line_low(DTMF_LINE_RING))
     dtmf_start(DTMF_LINE_RING);
 #else
-  osDelay(5000);
+  osDelay(1000);
   dtmf_start(DTMF_LINE_LOCAL);
   osDelay(1000);
 
@@ -146,6 +146,15 @@ void dtmf_init (void)
 
   set_number('8');
   set_number('3');
+  osDelay(3000);
+
+  set_number('5');
+  osDelay(100);
+  set_number('5');
+  osDelay(2000);
+
+  set_number('8');
+  set_number('6');
   osDelay(3000);
 
   set_number('5');
@@ -189,7 +198,6 @@ void dtmf_process (DTMFMessage_t *msg)
       dtmf_check(msg);
       break;
     case DTMF_TIMEOUT:
-      /* The timer callback may already have queued a timeout before a key press. */
       if (!waiting_for_siren && osKernelGetTickCount() - last_activity_tick >= RECORDING_TIME)
         dtmf_stop();
       break;
@@ -213,8 +221,9 @@ void dtmf_process (DTMFMessage_t *msg)
 
 static void dtmf_start (DTMFLine_t line)
 {
-  /* A new off-hook edge must not interrupt a siren left playing after hangup. */
   if (is_dtmf_running || line == DTMF_LINE_NONE || waiting_for_siren || audio_dtmf_siren_active()) return;
+
+  LOG_DEBUG("DTMF Start");
 
   cancel_pending = false;
   active_line = line;
@@ -230,7 +239,7 @@ static void dtmf_start (DTMFLine_t line)
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   osDelay(2000);
 
-  #if !DTMF_TEST_NUMBER
+#if !DTMF_TEST_NUMBER
   if (!dtmf_line_low(line))
   {
     dtmf_stop();
@@ -283,7 +292,6 @@ static void dtmf_stop (void)
   if (active_line == DTMF_LINE_RING)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_RESET);
 
-  /* Hangup releases the line immediately, even while the siren is fading. */
   waiting_for_siren = audio_dtmf_siren_active();
   if (!waiting_for_siren)
     return_to_previous_screen();
@@ -295,6 +303,7 @@ static void dtmf_stop (void)
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
   notify_audio(AUDIO_DTMF_END_SESSION, AUDIO_DTMF);
+  LOG_DEBUG("DTMF Stop");
 }
 
 static void dtmf_clear_pass ()
@@ -395,10 +404,10 @@ static void digit_handler (char digit)
   if (cancel_pending)
   {
     cancel_pending = false;
-    if (digit == '5' && osKernelGetTickCount() - cancel_tick < DOUBLE_CANCEL &&
-        audio_dtmf_line_active())
+    if (digit == '5' && osKernelGetTickCount() - cancel_tick < DOUBLE_CANCEL)
     {
-      notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_DTMF);
+      if (audio_dtmf_line_active())
+        notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_DTMF);
       restart_recording_timer();
       return;
     }
@@ -437,14 +446,13 @@ static void digit_handler (char digit)
     else if (digit == '5')
     {
       LOG_INFO("DTMF '*DISARM'");
-      cancel_pending = audio_dtmf_line_active();
+      cancel_pending = locked;
       cancel_tick = osKernelGetTickCount();
       notify_audio(AUDIO_PREPARE_STOP, AUDIO_DTMF);
-      /* Manual stop keeps the call open for another command. */
       waiting_for_siren = false;
       restart_recording_timer();
       notify_arming(false);
-      /* Keep the session authenticated when stopping playback. */
+
       if (!locked)
         dtmf_clear_pass();
     }
