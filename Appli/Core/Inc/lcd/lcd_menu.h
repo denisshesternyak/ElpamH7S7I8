@@ -68,7 +68,7 @@ void change_screen (MenuType type);
 void change_amp_srtatus(TestMsg_t *testMsg);
 void change_drv_srtatus(TestMsg_t *testMsg);
 void change_batt_srtatus(TestMsg_t *testMsg);
-void test_amp_drv (void);
+void test_amp_drv (uint32_t dtmf_test_id);
 void updatedStatusFaults (void);
 void RunSilentTest (void);
 void RunBatteriesTest (bool prev_menu);

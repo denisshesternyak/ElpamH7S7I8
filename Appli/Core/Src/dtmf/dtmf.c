@@ -8,7 +8,6 @@
 #include "audio.h"
 #include "lcd_types.h"
 #include "defines.h"
-#include "test_types.h"
 
 #define DTMF_TEST_NUMBER 	1
 
@@ -56,11 +55,10 @@ static void digit_handler (char digit);
 
 static void dtmf_start (DTMFLine_t line);
 static void dtmf_check (DTMFMessage_t *msg);
-static void dtmf_stop (bool hangup);
+static void dtmf_stop (void);
 static void notify_audio (AudioEvent_t event, AudioType_t type);
 static void notify_arming (bool arming);
 static bool notify_audio_start_task_medium (AudioType_t type, SinTask_t task);
-static void notify_test_start (TestEvent_t event);
 
 #if DTMF_TEST_NUMBER
 #define DTMF_AMP 		15000
@@ -147,15 +145,19 @@ void dtmf_init (void)
 
   set_number('8');
   set_number('3');
-  osDelay(5000);
-
-//  set_number('5');
-//  osDelay(100);
-  set_number('5');
   osDelay(3000);
+
+  set_number('5');
+  osDelay(100);
+  set_number('5');
+  osDelay(5000);
 
   set_number('8');
   set_number('2');
+  osDelay(3000);
+
+  dtmf_stop();
+
 #endif
 }
 
@@ -171,13 +173,13 @@ void dtmf_process (DTMFMessage_t *msg)
       break;
     case DTMF_HANGUP:
       if (msg->line != DTMF_LINE_NONE && msg->line == active_line && !dtmf_line_low(msg->line))
-        dtmf_stop(true);
+        dtmf_stop();
       break;
     case DTMF_CHECK:
       dtmf_check(msg);
       break;
     case DTMF_STOP:
-      dtmf_stop(false);
+      dtmf_stop();
       break;
     default:
       break;
@@ -186,7 +188,8 @@ void dtmf_process (DTMFMessage_t *msg)
 
 static void dtmf_start (DTMFLine_t line)
 {
-  if (is_dtmf_running || line == DTMF_LINE_NONE) return;
+  /* A new off-hook edge must not interrupt a siren left playing after hangup. */
+  if (is_dtmf_running || line == DTMF_LINE_NONE || audio_dtmf_siren_active()) return;
 
   cancel_pending = false;
   active_line = line;
@@ -205,13 +208,13 @@ static void dtmf_start (DTMFLine_t line)
   #if !DTMF_TEST_NUMBER
   if (!dtmf_line_low(line))
   {
-    dtmf_stop(true);
+    dtmf_stop();
     return;
   }
 #endif
   if (!notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS))
   {
-    dtmf_stop(true);
+    dtmf_stop();
     return;
   }
   first_beep_tick = osKernelGetTickCount();
@@ -249,26 +252,22 @@ static void dtmf_check (DTMFMessage_t *msg)
   post_test();
 }
 
-static void dtmf_stop (bool hangup)
+static void dtmf_stop (void)
 {
-  if (!is_dtmf_running && !hangup) return;
+  if (!is_dtmf_running) return;
   if (active_line == DTMF_LINE_RING)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_RESET);
-  
-  if (hangup)
-    active_line = DTMF_LINE_NONE;
 
-  if (is_dtmf_running)
-  {
-    LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
-    osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
-  }
+  LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
+  osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
 
+  active_line = DTMF_LINE_NONE;
   is_dtmf_running = false;
+  ready_beep_pending = false;
   cancel_pending = false;
   osTimerStop(RecordingTimerHandle);
   dtmf_clear_pass();
-  notify_audio(hangup ? AUDIO_STOP : AUDIO_DTMF_END_SESSION, AUDIO_DTMF);
+  notify_audio(AUDIO_DTMF_END_SESSION, AUDIO_DTMF);
 }
 
 static void dtmf_clear_pass ()
@@ -407,32 +406,29 @@ static void digit_handler (char digit)
       notify_audio(AUDIO_PREPARE_STOP, AUDIO_DTMF);
       osTimerStart(RecordingTimerHandle, RECORDING_TIME);
       notify_arming(false);
+      /* Keep the session authenticated when stopping playback. */
       if (!locked)
-	dtmf_clear_pass();
+        dtmf_clear_pass();
     }
     else if (digit == '1')
     {
       LOG_INFO("DTMF '*I_WAIL'");
       notify_audio_start_task_medium(AUDIO_DTMF, SINUS_REGULAR_120S);
-      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '2')
     {
       LOG_INFO("DTMF '*CHEM_A'");
       notify_audio_start_task_medium(AUDIO_DTMF, SINUS_CHEMICAL_90S);
-//      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '3')
     {
       LOG_INFO("DTMF '*A_CLR1'");
       notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_60S);
-//      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '4')
     {
       LOG_INFO("DTMF '*A_CLR2'");
       notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_120S);
-      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '6')
     {
@@ -475,10 +471,4 @@ static bool notify_audio_start_task_medium (AudioType_t type, SinTask_t task)
     return true;
   LOG_ERROR("DTMF audio start queue full");
   return false;
-}
-
-static void notify_test_start (TestEvent_t event)
-{
-  TestADMessage_t test_msg = { .event = event, .data = NULL };
-  osMessageQueuePut(xTestADQueueHandle, &test_msg, 0, 10);
 }

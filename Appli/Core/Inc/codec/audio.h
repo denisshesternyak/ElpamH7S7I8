@@ -18,6 +18,8 @@ bool audio_get_arming (void);
 bool audio_get_motorola (void);
 bool audio_get_playing(void);
 bool audio_dtmf_line_active(void);
+bool audio_dtmf_siren_active(void);
+bool audio_dtmf_test_active(uint32_t id);
 bool audio_dtmf_commands_locked(void);
 void audio_volume_timeout (void);
 uint8_t audio_read_volume (void);

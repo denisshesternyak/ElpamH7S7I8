@@ -16,6 +16,7 @@
 #include "i2s.h"
 #include "app_freertos.h"
 #include "dtmf_types.h"
+#include "test_types.h"
 #include <math.h>
 #include "metadata.h"
 
@@ -36,6 +37,7 @@ static volatile bool dtmf_draining;
 static volatile bool dtmf_drain_notified;
 static volatile unsigned dtmf_silent_halves;
 static volatile SinTask_t dtmf_next_signal = SINUS_NONE;
+static _Atomic uint32_t dtmf_test_id;
 static volatile enum { DTMF_OUT_OFF, DTMF_OUT_HPL, DTMF_OUT_LINE, DTMF_OUT_VOICE } dtmf_output;
 static int16_t dtmf_blocks[2][DTMF_BUFFER_RX_SIZE] __attribute__((section(".extram")));
 static volatile uint8_t dtmf_in_use[2];
@@ -104,7 +106,6 @@ static void audio_start_dtmf (SinTask_t task);
 static void audio_play_dtmf (void);
 static void audio_stop_dtmf (void);
 static void audio_start_dtmf_voice (void);
-static void audio_end_dtmf_session (void);
 static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step);
 
 // QUIET
@@ -282,7 +283,11 @@ static void audio_event (AudioNotify_t *audio_notify)
       audio_start_dtmf_voice();
       break;
     case AUDIO_DTMF_END_SESSION:
-      audio_end_dtmf_session();
+      /* Finish a selected siren even if it is still waiting for the prompt. */
+      if (audio_dtmf_siren_active())
+        dtmf_draining = true;
+      else
+        audio_stop(audio_notify);
       break;
     case AUDIO_PREPARE_STOP:
       audio_prepare_stop(audio_notify, FADE_OUT_SAMPLE, FADE_OUT_STEP);
@@ -880,6 +885,17 @@ static void audio_stop_dtmf_voice (void)
   dtmf_output = DTMF_OUT_OFF;
 }
 
+static void start_dtmf_amp_test (void)
+{
+  /* A cancelled request may still be in the queue when the next siren starts. */
+  static uint32_t next_id;
+  if (++next_id == 0) ++next_id;
+  dtmf_test_id = next_id;
+  TestADMessage_t msg = { .event = TEST_START_SINUS, .dtmf_test_id = next_id };
+  if (osMessageQueuePut(xTestADQueueHandle, &msg, 0, 0) != osOK)
+    LOG_WARN("DTMF amplifier test queue full");
+}
+
 /* AudioTask owns the codec SPI bus. Never change analog routes from a DMA IRQ. */
 static void dtmf_set_signal (SinTask_t task)
 {
@@ -931,6 +947,8 @@ static void dtmf_set_signal (SinTask_t task)
     dtmf_fill_tx_half(0);
     dtmf_fill_tx_half(DTMF_HALF_BUFFER_RX_SIZE);
   }
+  if (!prompt && task != SINUS_NONE)
+    start_dtmf_amp_test();
 }
 
 static void audio_start_dtmf (SinTask_t task)
@@ -997,16 +1015,27 @@ bool audio_dtmf_line_active (void)
   return player.is_recording && dtmf_output == DTMF_OUT_LINE && !dtmf_tone.is_prepare_stoped;
 }
 
-bool audio_dtmf_commands_locked (void)
+bool audio_dtmf_siren_active (void)
 {
   /* Include a queued siren and the final DMA halves of a fading tone. */
   return player.is_recording &&
-         (dtmf_output == DTMF_OUT_LINE || dtmf_output == DTMF_OUT_VOICE ||
+         (dtmf_output == DTMF_OUT_LINE ||
           (dtmf_next_signal != SINUS_NONE && dtmf_next_signal != SINUS_420HZ_100mS));
+}
+
+bool audio_dtmf_commands_locked (void)
+{
+  return audio_dtmf_siren_active() || (player.is_recording && dtmf_output == DTMF_OUT_VOICE);
+}
+
+bool audio_dtmf_test_active (uint32_t id)
+{
+  return id != 0 && id == dtmf_test_id && audio_dtmf_line_active();
 }
 
 static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step)
 {
+  dtmf_test_id = 0;
   audio_stop_dtmf_voice();
   /* The DMA ISR advances the generator's 64-bit sample counters. */
   taskENTER_CRITICAL();
@@ -1014,19 +1043,6 @@ static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step)
   if (audio_dtmf_line_active())
     set_fade_stop(fade, fade_step);
   taskEXIT_CRITICAL();
-}
-
-static void audio_end_dtmf_session (void)
-{
-  audio_stop_dtmf_voice();
-  /* The DTMF session expired. Drain the last two TX halves before stopping. */
-  if (player.is_recording)
-    dtmf_draining = true;
-  else
-  {
-    player.type = AUDIO_NONE;
-    player.priority = AUDIO_PRIORITY_IDLE;
-  }
 }
 
 // QUIET

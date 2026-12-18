@@ -838,7 +838,7 @@ void StartTestADTask(void *argument)
       switch (msg.event)
       {
       case TEST_START_SINUS:
-	test_amp_drv();
+	test_amp_drv(msg.dtmf_test_id);
 	break;
       case TEST_START_SILENT:
 	RunSilentTest();
