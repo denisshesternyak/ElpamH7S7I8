@@ -212,7 +212,7 @@ void audio_process (AudioNotify_t *audio_notify)
           else if (dtmf_output == DTMF_OUT_HPL)
           {
             audio_cmd_dtmf_disable();
-            audio_set_volume_playback(player.volume_current);
+            audio_set_volume(player.volume_current);
           }
           dtmf_release_output();
         }
@@ -859,12 +859,14 @@ static void dtmf_set_signal (SinTask_t task)
     audio_cmd_quiet_disable();  // HPR stays muted throughout the DTMF session
     if (prompt)
     {
+      audio_set_volume(120);
       audio_cmd_playback_disable();
       audio_cmd_dtmf_enable();
       dtmf_output = DTMF_OUT_HPL;
     }
     else
     {
+      audio_set_volume(player.volume_current);
       audio_cmd_dtmf_disable();
       audio_cmd_playback_enable();
       dtmf_output = DTMF_OUT_LINE;
