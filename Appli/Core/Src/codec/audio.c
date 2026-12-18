@@ -102,6 +102,7 @@ static void audio_prepare_stop_motorola (void);
 
 // DTMF
 static void dtmf_set_signal (SinTask_t task);
+static void dtmf_release_output (void);
 static void audio_start_dtmf (SinTask_t task);
 static void audio_play_dtmf (void);
 static void audio_stop_dtmf (void);
@@ -213,8 +214,7 @@ void audio_process (AudioNotify_t *audio_notify)
             audio_cmd_dtmf_disable();
             audio_set_volume_playback(player.volume_current);
           }
-          dtmf_output = DTMF_OUT_OFF;
-          dtmf_drain_notified = false;
+          dtmf_release_output();
         }
       }
       break;
@@ -588,7 +588,7 @@ void audio_announcement_timeout (void)
 void audio_recording_timeout (void)
 {
   if(!player.is_recording) return;
-  DTMFMessage_t msg = { .event = DTMF_STOP, .data = NULL };
+  DTMFMessage_t msg = { .event = DTMF_TIMEOUT };
   osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 0);
 }
 
@@ -991,6 +991,19 @@ static void audio_play_dtmf (void)
   }
 }
 
+static void dtmf_release_output (void)
+{
+  const bool siren = dtmf_output == DTMF_OUT_LINE;
+  dtmf_output = DTMF_OUT_OFF;
+  dtmf_drain_notified = false;
+  if (siren)
+  {
+    DTMFMessage_t msg = { .event = DTMF_SIREN_FINISHED };
+    if (osMessageQueuePut(xDTMFQueueHandle, &msg, 0, 10) != osOK)
+      LOG_ERROR("DTMF siren completion queue full");
+  }
+}
+
 static void audio_stop_dtmf (void)
 {
   if (!player.is_recording) return;
@@ -1005,9 +1018,8 @@ static void audio_stop_dtmf (void)
   audio_cmd_playback_disable();
   audio_cmd_dtmf_disable();
   audio_cmd_IN3R_disable();
-  dtmf_output = DTMF_OUT_OFF;
   dtmf_next_signal = SINUS_NONE;
-  dtmf_drain_notified = false;
+  dtmf_release_output();
 }
 
 bool audio_dtmf_line_active (void)

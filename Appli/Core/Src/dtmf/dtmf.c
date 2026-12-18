@@ -9,7 +9,7 @@
 #include "lcd_types.h"
 #include "defines.h"
 
-#define DTMF_TEST_NUMBER 	1
+#define DTMF_TEST_NUMBER 	0
 
 #define FS 			48000.0f
 #define PASS_COUNT 		3
@@ -38,7 +38,8 @@ static const char row_col[DTMF_HALF_COUNT_NUM][DTMF_HALF_COUNT_NUM] = {
 static bool is_pass_confirm;
 static char passwordBuffer[PASS_COUNT] = { 0 };
 static uint8_t passwordIndex = 0;
-static uint32_t last_password_tick;
+static uint32_t last_activity_tick;
+static bool waiting_for_siren;
 static const char correctPassword[] = DTMF_PASSWORD;
 static bool release_btn = false;
 static bool is_dtmf_running = false;
@@ -134,7 +135,7 @@ void dtmf_init (void)
   else if (dtmf_line_low(DTMF_LINE_RING))
     dtmf_start(DTMF_LINE_RING);
 #else
-  osDelay(1000);
+  osDelay(3000);
   dtmf_start(DTMF_LINE_LOCAL);
   osDelay(1000);
 
@@ -150,15 +151,24 @@ void dtmf_init (void)
   set_number('5');
   osDelay(100);
   set_number('5');
-  osDelay(5000);
+  osDelay(2000);
 
   set_number('8');
   set_number('2');
-  osDelay(3000);
-
-  dtmf_stop();
-
 #endif
+}
+
+static void restart_recording_timer (void)
+{
+  last_activity_tick = osKernelGetTickCount();
+  osTimerStart(RecordingTimerHandle, RECORDING_TIME);
+}
+
+static void return_to_previous_screen (void)
+{
+  LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
+  if (osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 10) != osOK)
+    LOG_ERROR("DTMF screen return queue full");
 }
 
 void dtmf_process (DTMFMessage_t *msg)
@@ -178,6 +188,21 @@ void dtmf_process (DTMFMessage_t *msg)
     case DTMF_CHECK:
       dtmf_check(msg);
       break;
+    case DTMF_TIMEOUT:
+      /* The timer callback may already have queued a timeout before a key press. */
+      if (!waiting_for_siren && osKernelGetTickCount() - last_activity_tick >= RECORDING_TIME)
+        dtmf_stop();
+      break;
+    case DTMF_SIREN_FINISHED:
+      if (waiting_for_siren && !audio_dtmf_siren_active())
+      {
+        waiting_for_siren = false;
+        if (is_dtmf_running)
+          dtmf_stop();
+        else
+          return_to_previous_screen();
+      }
+      break;
     case DTMF_STOP:
       dtmf_stop();
       break;
@@ -189,7 +214,7 @@ void dtmf_process (DTMFMessage_t *msg)
 static void dtmf_start (DTMFLine_t line)
 {
   /* A new off-hook edge must not interrupt a siren left playing after hangup. */
-  if (is_dtmf_running || line == DTMF_LINE_NONE || audio_dtmf_siren_active()) return;
+  if (is_dtmf_running || line == DTMF_LINE_NONE || waiting_for_siren || audio_dtmf_siren_active()) return;
 
   cancel_pending = false;
   active_line = line;
@@ -197,7 +222,7 @@ static void dtmf_start (DTMFLine_t line)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_SET);
   release_btn = true;
   is_dtmf_running = true;
-  osTimerStart(RecordingTimerHandle, RECORDING_TIME);
+  restart_recording_timer();
 
   LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_DTMF };
   osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
@@ -235,7 +260,7 @@ static void dtmf_check (DTMFMessage_t *msg)
   if (!is_dtmf_running) return;
 
   uint32_t now = osKernelGetTickCount();
-  if (passwordIndex && now - last_password_tick >= DTMF_PASSWORD_TIMEOUT_SEC * osKernelGetTickFreq())
+  if (passwordIndex && now - last_activity_tick >= DTMF_PASSWORD_TIMEOUT_SEC * osKernelGetTickFreq())
     dtmf_clear_pass();
 
   if (ready_beep_pending && now - first_beep_tick >= osKernelGetTickFreq())
@@ -258,8 +283,10 @@ static void dtmf_stop (void)
   if (active_line == DTMF_LINE_RING)
     HAL_GPIO_WritePin(GEN_OFFHOOK_GPIO_Port, GEN_OFFHOOK_Pin, GPIO_PIN_RESET);
 
-  LCDTaskEvent_t lcd_event = { .event = LCD_EVENT_SCREEN, .screen = MENU_TYPE_PREVIOUS };
-  osMessageQueuePut(xLCDQueueHandle, &lcd_event, 0, 0);
+  /* Hangup releases the line immediately, even while the siren is fading. */
+  waiting_for_siren = audio_dtmf_siren_active();
+  if (!waiting_for_siren)
+    return_to_previous_screen();
 
   active_line = DTMF_LINE_NONE;
   is_dtmf_running = false;
@@ -350,6 +377,15 @@ static void post_test (void)
   digit_handler(digit);
 }
 
+static void start_siren (SinTask_t task)
+{
+  if (notify_audio_start_task_medium(AUDIO_DTMF, task))
+  {
+    waiting_for_siren = true;
+    osTimerStop(RecordingTimerHandle);
+  }
+}
+
 static void digit_handler (char digit)
 {
   const bool locked = audio_dtmf_commands_locked();
@@ -363,6 +399,7 @@ static void digit_handler (char digit)
         audio_dtmf_line_active())
     {
       notify_audio(AUDIO_PREPARE_IMMEDIATE_STOP, AUDIO_DTMF);
+      restart_recording_timer();
       return;
     }
   }
@@ -370,7 +407,6 @@ static void digit_handler (char digit)
   if (!is_pass_confirm)
   {
     if (locked) return;
-    last_password_tick = osKernelGetTickCount();
     passwordBuffer[passwordIndex++] = digit;
     if (passwordIndex >= PASS_COUNT)
     {
@@ -388,7 +424,7 @@ static void digit_handler (char digit)
         LOG_WARN("DTMF: Incorrect password");
       }
     }
-    osTimerStart(RecordingTimerHandle, RECORDING_TIME);
+    restart_recording_timer();
   }
   else
   {
@@ -396,7 +432,7 @@ static void digit_handler (char digit)
     {
       LOG_INFO("DTMF '*_ARM__'");
       notify_arming(true);
-      osTimerStart(RecordingTimerHandle, RECORDING_TIME);
+      restart_recording_timer();
     }
     else if (digit == '5')
     {
@@ -404,7 +440,9 @@ static void digit_handler (char digit)
       cancel_pending = audio_dtmf_line_active();
       cancel_tick = osKernelGetTickCount();
       notify_audio(AUDIO_PREPARE_STOP, AUDIO_DTMF);
-      osTimerStart(RecordingTimerHandle, RECORDING_TIME);
+      /* Manual stop keeps the call open for another command. */
+      waiting_for_siren = false;
+      restart_recording_timer();
       notify_arming(false);
       /* Keep the session authenticated when stopping playback. */
       if (!locked)
@@ -413,28 +451,28 @@ static void digit_handler (char digit)
     else if (digit == '1')
     {
       LOG_INFO("DTMF '*I_WAIL'");
-      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_REGULAR_120S);
+      start_siren(SINUS_REGULAR_120S);
     }
     else if (digit == '2')
     {
       LOG_INFO("DTMF '*CHEM_A'");
-      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_CHEMICAL_90S);
+      start_siren(SINUS_CHEMICAL_90S);
     }
     else if (digit == '3')
     {
       LOG_INFO("DTMF '*A_CLR1'");
-      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_60S);
+      start_siren(SINUS_ALL_CLEAR_60S);
     }
     else if (digit == '4')
     {
       LOG_INFO("DTMF '*A_CLR2'");
-      notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_120S);
+      start_siren(SINUS_ALL_CLEAR_120S);
     }
     else if (digit == '6')
     {
       LOG_INFO("DTMF '*_VOICE'");
       notify_audio(AUDIO_DTMF_VOICE, AUDIO_DTMF);
-      osTimerStart(RecordingTimerHandle, RECORDING_TIME);
+      restart_recording_timer();
     }
   }
 }

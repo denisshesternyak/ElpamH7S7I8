@@ -14,7 +14,9 @@ typedef enum
   DTMF_START,
   DTMF_CHECK,
   DTMF_STOP,
-  DTMF_HANGUP
+  DTMF_HANGUP,
+  DTMF_TIMEOUT,
+  DTMF_SIREN_FINISHED
 } DTMFEvent_t;
 
 typedef enum
