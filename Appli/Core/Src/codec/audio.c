@@ -445,7 +445,7 @@ static void audio_arming (bool arming)
 
 static void audio_timer (void)
 {
-  if (player.is_announcement || player.is_playing || player.is_recording)
+  if (player.is_announcement || player.is_playing)
   {
     osTimerStart(BacklightTimerHandle, INACTIVITY_TIMEOUT_MS);
   }

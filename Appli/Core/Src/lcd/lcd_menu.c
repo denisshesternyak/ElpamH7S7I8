@@ -624,7 +624,7 @@ void menu_init (void)
   isBacklightOn = true;
   osTimerStart(BacklightTimerHandle, INACTIVITY_TIMEOUT_MS);
 
-  currentMenu = idleMenu;
+  currentMenu = rootMenu;
 
   tester_all_off();
   Volume_Init();
@@ -1420,10 +1420,7 @@ static void display_menu_item (uint8_t visualIndex,
 
 static void lcd_inactivity_timeout ()
 {
-  /* The DTMF task controls when its screen closes. */
-  if (currentMenu == dtmfInfoMenu) return;
-
-  if(is_motorola)
+  if (is_motorola || is_dtmf)
   {
     BLK_OFF();
     isBacklightOn = false;
@@ -1669,15 +1666,15 @@ void change_screen (MenuType type)
     case MENU_TYPE_MOTOROLA:
       is_motorola = true;
       currentMenu = motorolaInfoMenu;
-      draw_menuScreen(true);
+      if (isBacklightOn)
+	draw_menuScreen(true);
       break;
 
     case MENU_TYPE_DTMF:
       is_dtmf = true;
       currentMenu = dtmfInfoMenu;
-      draw_menuScreen(true);
-//      BLK_ON();
-//      isBacklightOn = true;
+      if (isBacklightOn)
+        draw_menuScreen(true);
       break;
 
     case MENU_TYPE_PREVIOUS:

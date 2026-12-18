@@ -135,7 +135,7 @@ void dtmf_init (void)
   else if (dtmf_line_low(DTMF_LINE_RING))
     dtmf_start(DTMF_LINE_RING);
 #else
-  osDelay(3000);
+  osDelay(5000);
   dtmf_start(DTMF_LINE_LOCAL);
   osDelay(1000);
 
