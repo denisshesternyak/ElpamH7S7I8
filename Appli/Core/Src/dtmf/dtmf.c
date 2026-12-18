@@ -10,10 +10,11 @@
 #include "defines.h"
 #include "test_types.h"
 
-#define DTMF_TEST_NUMBER 	0
+#define DTMF_TEST_NUMBER 	1
 
 #define FS 			48000.0f
 #define PASS_COUNT 		3
+#define DTMF_PASSWORD_TIMEOUT_SEC 3U
 #define TRASH 			50000000000LL
 #define GOERTZEL_SHIFT  	14
 
@@ -38,6 +39,7 @@ static const char row_col[DTMF_HALF_COUNT_NUM][DTMF_HALF_COUNT_NUM] = {
 static bool is_pass_confirm;
 static char passwordBuffer[PASS_COUNT] = { 0 };
 static uint8_t passwordIndex = 0;
+static uint32_t last_password_tick;
 static const char correctPassword[] = DTMF_PASSWORD;
 static bool release_btn = false;
 static bool is_dtmf_running = false;
@@ -86,6 +88,29 @@ static void sin_data(int f_row, int f_col)
     post_test();
     release_btn = true;
 }
+
+static void set_number(char n)
+{
+  switch(n)
+  {
+    case '1': sin_data(697, 1209); break;
+    case '2': sin_data(697, 1336); break;
+    case '3': sin_data(697, 1477); break;
+    case '4': sin_data(770, 1209); break;
+    case '5': sin_data(770, 1336); break;
+    case '6': sin_data(770, 1477); break;
+    case '7': sin_data(852, 1209); break;
+    case '8': sin_data(852, 1336); break;
+    case '9': sin_data(852, 1477); break;
+    case '*': sin_data(941, 1209); break;
+    case '0': sin_data(941, 1336); break;
+    case '#': sin_data(941, 1477); break;
+    case 'A': sin_data(697, 1633); break;
+    case 'B': sin_data(770, 1633); break;
+    case 'C': sin_data(852, 1633); break;
+    case 'D': sin_data(941, 1633); break;
+  }
+}
 #endif
 
 static bool dtmf_line_low (DTMFLine_t line)
@@ -105,7 +130,6 @@ void dtmf_init (void)
   }
   release_btn = true;
 
-  /* EXTI is enabled before the RTOS queue exists. Recover a call already low. */
 #if !DTMF_TEST_NUMBER
   if (dtmf_line_low(DTMF_LINE_LOCAL))
     dtmf_start(DTMF_LINE_LOCAL);
@@ -116,33 +140,22 @@ void dtmf_init (void)
   dtmf_start(DTMF_LINE_LOCAL);
   osDelay(1000);
 
-  sin_data(852, 1477);  // 9
-  sin_data(852, 1477);  // 9
-  sin_data(852, 1477);  // 9
-  sin_data(852, 1477);  // 9
-  sin_data(852, 1336);  // 8
-  sin_data(697, 1477);  // 3
+  set_number('1');
+  set_number('2');
+  set_number('3');
+  osDelay(1000);
 
-//  sin_data(697, 1209);  // 1
-//  sin_data(697, 1336);  // 2
-//  sin_data(697, 1477);  // 3
-//
-//  sin_data(770, 1209);  // 4
-//  sin_data(770, 1336);  // 5
-//  sin_data(770, 1477);  // 6
-//
-//  sin_data(852, 1209);  // 7
-//  sin_data(852, 1336);  // 8
-//  sin_data(852, 1477);  // 9
-//
-//  sin_data(941, 1209);  // *
-//  sin_data(941, 1336);  // 0
-//  sin_data(941, 1477);  // #
-//
-//  sin_data(697, 1633);  // A
-//  sin_data(770, 1633);  // B
-//  sin_data(852, 1633);  // C
-//  sin_data(941, 1633);  // D
+  set_number('8');
+  set_number('3');
+  osDelay(5000);
+
+//  set_number('5');
+//  osDelay(100);
+  set_number('5');
+  osDelay(3000);
+
+  set_number('8');
+  set_number('2');
 #endif
 }
 
@@ -188,8 +201,8 @@ static void dtmf_start (DTMFLine_t line)
 
   notify_audio(AUDIO_STOP, AUDIO_CURRENT_TYPE);
   osDelay(2000);
-  /* A contact may have bounced or the caller may already have hung up. */
-#if !DTMF_TEST_NUMBER
+
+  #if !DTMF_TEST_NUMBER
   if (!dtmf_line_low(line))
   {
     dtmf_stop(true);
@@ -218,8 +231,11 @@ static void dtmf_check (DTMFMessage_t *msg)
     *msg->in_use = 0;
   if (!is_dtmf_running) return;
 
-  /* Do not sleep in the task that releases the two RX buffers. */
-  if (ready_beep_pending && osKernelGetTickCount() - first_beep_tick >= osKernelGetTickFreq())
+  uint32_t now = osKernelGetTickCount();
+  if (passwordIndex && now - last_password_tick >= DTMF_PASSWORD_TIMEOUT_SEC * osKernelGetTickFreq())
+    dtmf_clear_pass();
+
+  if (ready_beep_pending && now - first_beep_tick >= osKernelGetTickFreq())
   {
     ready_beep_pending = false;
     notify_audio_start_task_medium(AUDIO_DTMF, SINUS_420HZ_100mS);
@@ -307,7 +323,6 @@ static void post_test (void)
       col = i - 4;
     }
 
-  /* A completely silent RX window also releases the previous key. */
   if (row < 0 || col < 0 || max_row < TRASH || max_col < TRASH)
   {
     release_btn = true;
@@ -338,7 +353,10 @@ static void post_test (void)
 
 static void digit_handler (char digit)
 {
-  /* The first 5 clears the password. Only a second 5 may accelerate its fade. */
+  const bool locked = audio_dtmf_commands_locked();
+  if (locked && digit != '5')
+    return;
+
   if (cancel_pending)
   {
     cancel_pending = false;
@@ -352,10 +370,13 @@ static void digit_handler (char digit)
 
   if (!is_pass_confirm)
   {
+    if (locked) return;
+    last_password_tick = osKernelGetTickCount();
     passwordBuffer[passwordIndex++] = digit;
     if (passwordIndex >= PASS_COUNT)
     {
       bool match = (strncmp(passwordBuffer, correctPassword, PASS_COUNT) == 0);
+      dtmf_clear_pass();
       if (match)
       {
         ready_beep_pending = false;
@@ -366,7 +387,6 @@ static void digit_handler (char digit)
       else
       {
         LOG_WARN("DTMF: Incorrect password");
-        dtmf_clear_pass();
       }
     }
     osTimerStart(RecordingTimerHandle, RECORDING_TIME);
@@ -387,7 +407,8 @@ static void digit_handler (char digit)
       notify_audio(AUDIO_PREPARE_STOP, AUDIO_DTMF);
       osTimerStart(RecordingTimerHandle, RECORDING_TIME);
       notify_arming(false);
-      dtmf_clear_pass();
+      if (!locked)
+	dtmf_clear_pass();
     }
     else if (digit == '1')
     {
@@ -399,13 +420,13 @@ static void digit_handler (char digit)
     {
       LOG_INFO("DTMF '*CHEM_A'");
       notify_audio_start_task_medium(AUDIO_DTMF, SINUS_CHEMICAL_90S);
-      notify_test_start (TEST_START_SINUS);
+//      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '3')
     {
       LOG_INFO("DTMF '*A_CLR1'");
       notify_audio_start_task_medium(AUDIO_DTMF, SINUS_ALL_CLEAR_60S);
-      notify_test_start (TEST_START_SINUS);
+//      notify_test_start (TEST_START_SINUS);
     }
     else if (digit == '4')
     {

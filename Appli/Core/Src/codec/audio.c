@@ -997,6 +997,14 @@ bool audio_dtmf_line_active (void)
   return player.is_recording && dtmf_output == DTMF_OUT_LINE && !dtmf_tone.is_prepare_stoped;
 }
 
+bool audio_dtmf_commands_locked (void)
+{
+  /* Include a queued siren and the final DMA halves of a fading tone. */
+  return player.is_recording &&
+         (dtmf_output == DTMF_OUT_LINE || dtmf_output == DTMF_OUT_VOICE ||
+          (dtmf_next_signal != SINUS_NONE && dtmf_next_signal != SINUS_420HZ_100mS));
+}
+
 static void audio_prepare_stop_dtmf (uint32_t fade, uint32_t fade_step)
 {
   audio_stop_dtmf_voice();
